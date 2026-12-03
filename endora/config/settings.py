@@ -155,7 +155,7 @@ class Settings:
     # this confidently — both hands overhead is a stretch, not a flourish.
     other_arm_overhead_max: float = 0.90
     other_arm_overhead_visibility: float = 0.60
-    other_hand_rise_max: float = 0.85
+    other_hand_rise_max: float = 0.60
     # Deprecated — superseded by the settings above. Kept so existing
     # settings files keep loading; no code reads them.
     arm_above_head_tolerance: float = 0.15

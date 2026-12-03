@@ -189,7 +189,7 @@ REGISTRY: list[SettingField] = [
     SettingField("other_arm_overhead_visibility", float, 0.60,
                   "Confidence the other arm's keypoints need before other_arm_overhead_max "
                   "or other_hand_rise_max applies", group="Pose"),
-    SettingField("other_hand_rise_max", float, 0.85,
+    SettingField("other_hand_rise_max", float, 0.60,
                   "A one-arm raise also does not count while the other wrist is this many "
                   "shoulder widths above its shoulder — hands up in a wide V (0 = off)",
                   group="Pose"),

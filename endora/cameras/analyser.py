@@ -1054,7 +1054,7 @@ class CameraAnalyser(threading.Thread):
             other_arm_overhead_max=float(getattr(s, 'other_arm_overhead_max', 0.90)),
             other_arm_overhead_visibility=float(
                 getattr(s, 'other_arm_overhead_visibility', 0.60)),
-            other_hand_rise_max=float(getattr(s, 'other_hand_rise_max', 0.85)),
+            other_hand_rise_max=float(getattr(s, 'other_hand_rise_max', 0.60)),
             pose_visibility_min=float(getattr(s, 'pose_visibility_min', 0.45)),
             keypoint_visibility_min=float(getattr(s, 'keypoint_visibility_min', 0.30)),
             leg_raise_margin=float(getattr(s, 'leg_raise_margin', 0.05)),

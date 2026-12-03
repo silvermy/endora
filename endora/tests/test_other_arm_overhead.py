@@ -22,6 +22,10 @@ a stretch, seated:
 * wide_v_seated — 2026-11-01 09:27, seated, both hands up in a wide V. The
   other arm reads only 0.58 elevation (hand far out to the side) but the
   wrist is 0.94 shoulder widths above its shoulder: other_hand_rise_max.
+* reclined_hands_behind_head_1130, lying_hands_by_head_1202 — 2026-11-30
+  and 12-02, lying back on the couch with both hands up by the head; the
+  other wrist 0.64-0.84 shoulder widths up, under the first 0.85.
+  0.75 only delayed them a frame; 0.60 stops them.
 
 Each has the other arm at elevation 0.98-0.99, bent, so it never counted as
 raised and the frame fell through to SINGLE_UP. The genuine fixtures are
@@ -43,7 +47,8 @@ from tests.test_captured import _YOLOLandmarks
 FIXTURES = Path(__file__).parent / "stretch"
 STRETCHES = ["hands_clasped_overhead", "one_held_one_raised",
              "reclined_hands_behind_head", "both_up_elbow_collapsed",
-             "wide_v_seated"]
+             "wide_v_seated", "reclined_hands_behind_head_1130",
+             "lying_hands_by_head_1202"]
 GENUINE = ["genuine_other_arm_down", "genuine_other_arm_barely_seen"]
 
 
@@ -117,3 +122,11 @@ def test_a_wide_v_is_caught_by_the_hand_height_not_the_angle():
     # The angle alone lets it through; the wrist height does not.
     assert Gesture.SNAP in _replay("wide_v_seated", other_hand_rise_max=0.0)
     assert Gesture.SNAP not in _replay("wide_v_seated", other_arm_overhead_max=0.0)
+
+
+@pytest.mark.parametrize("name", ["reclined_hands_behind_head_1130",
+                                  "lying_hands_by_head_1202"])
+def test_the_first_hand_height_let_these_through(name):
+    # Documents why 0.85 was lowered — and why to 0.60, not 0.75.
+    assert Gesture.SNAP in _replay(name, other_hand_rise_max=0.85)
+    assert Gesture.SNAP in _replay(name, other_hand_rise_max=0.75)

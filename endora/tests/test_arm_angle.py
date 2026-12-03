@@ -50,7 +50,9 @@ def test_the_default_is_058_degrees():
 
 @pytest.mark.parametrize("name", FALSE)
 def test_it_fired_at_the_old_angle(name):
-    assert _snaps(name, raise_elevation_min=0.70)
+    # With the hand-height veto of the time (0.85); at 0.60 since 2026-12-03
+    # it catches two of these as well.
+    assert _snaps(name, raise_elevation_min=0.70, other_hand_rise_max=0.85)
 
 
 @pytest.mark.parametrize("name", FALSE)

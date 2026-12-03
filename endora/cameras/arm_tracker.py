@@ -340,7 +340,15 @@ class ArmTrackerConfig:
     # widths up (seated, 2026-11-01 09:27, labelled not intended). Replayed
     # over the labelled snaps at 0.85: that one stops, no intended snap is
     # lost, nor any unlabelled one since 10-21. 0 disables.
-    other_hand_rise_max: float = 0.85
+    #
+    # 0.60 since 2026-12-03. Two more labelled false snaps, both lying back on
+    # the couch with both hands up by the head, had the other wrist at
+    # 0.64-0.84 (11-30 15:10, 12-02 20:17). Replayed with the last frame held,
+    # as the tests do: 0.75 only delayed those two by a frame, since the
+    # firing frame read 0.64-0.65; 0.60 stops them and 3 older false ones, 5
+    # of 16, and loses none of the 44 labelled real snaps that replay nor any
+    # unlabelled snap since 10-21.
+    other_hand_rise_max: float = 0.60
     # Elevation at/above which an arm counts as "on its way up" for the
     # early chime.
     arm_rising_elevation: float = 0.45
