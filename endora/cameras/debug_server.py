@@ -743,6 +743,11 @@ input[type=range]:focus::-webkit-slider-thumb{box-shadow:0 0 0 2px #0d0d0d,0 0 0
 .joy-info{display:flex;flex-direction:column;gap:8px;justify-content:center}
 .joy-kv{font-size:12px;color:#666}
 .joy-kv b{color:#e8c040;font-variant-numeric:tabular-nums;display:inline-block;min-width:26px;text-align:right}
+.joy-num{
+  width:52px;background:#0d0d0d;color:#e8c040;border:1px solid #2a2a2a;border-radius:4px;
+  font:inherit;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;padding:2px 4px
+}
+.joy-num:focus{outline:none;border-color:#e8c040}
 /* ── live log panel ── */
 #logbox{
   width:100%;max-width:1300px;
@@ -853,8 +858,12 @@ function buildJoystick(vals) {
       '<span class="joy-axlbl" style="right:3px;top:50%;transform:translateY(-50%)">▶</span>' +
     '</div>' +
     '<div class="joy-info">' +
-      '<div class="joy-kv">Pan&nbsp; <b id="jv_' + panKey  + '">' + pv + '</b>°</div>' +
-      '<div class="joy-kv">Tilt <b id="jv_' + tiltKey + '">' + tv + '</b>°</div>' +
+      '<div class="joy-kv">Pan&nbsp; <input type="number" class="joy-num" id="jv_' + panKey +
+        '" value="' + pv + '" min="' + panMin + '" max="' + panMax + '" step="' + panStep +
+        '" title="Type a value, then Enter">°</div>' +
+      '<div class="joy-kv">Tilt <input type="number" class="joy-num" id="jv_' + tiltKey +
+        '" value="' + tv + '" min="' + tiltMin + '" max="' + tiltMax + '" step="' + tiltStep +
+        '" title="Type a value, then Enter">°</div>' +
     '</div>';
 
   const pad = wrap.querySelector('#joypad');
@@ -871,12 +880,31 @@ function buildJoystick(vals) {
     var tr = Math.round(tilt / tiltStep) * tiltStep;
     dot.style.left = (x / w * 100).toFixed(1) + '%';
     dot.style.top  = (y / h * 100).toFixed(1) + '%';
-    var pe = document.getElementById('jv_' + panKey);
-    var te = document.getElementById('jv_' + tiltKey);
-    if (pe) pe.textContent = pr;
-    if (te) te.textContent = tr;
+    var pe = wrap.querySelector('#jv_' + panKey);
+    var te = wrap.querySelector('#jv_' + tiltKey);
+    if (pe) pe.value = pr;
+    if (te) te.value = tr;
     onCom(panKey, pr); onCom(tiltKey, tr);
   }
+
+  // Typed values: clamped to the pad's range and rounded to its step, then the
+  // knob follows. Applied on Enter, on leaving the box, and on the arrow keys.
+  function fromInput(input, key, mn, mx, step, isPan) {
+    var n = parseFloat(input.value);
+    if (isNaN(n)) { return; }
+    n = Math.max(mn, Math.min(mx, Math.round(n / step) * step));
+    input.value = n;
+    var f = (n - mn) / (mx - mn) * 100;
+    if (isPan) { dot.style.left = f.toFixed(1) + '%'; }
+    else       { dot.style.top  = (100 - f).toFixed(1) + '%'; }
+    onCom(key, n);
+  }
+  [[panKey, panMin, panMax, panStep, true], [tiltKey, tiltMin, tiltMax, tiltStep, false]]
+    .forEach(function(a) {
+      var input = wrap.querySelector('#jv_' + a[0]);
+      input.addEventListener('change', function() { fromInput(input, a[0], a[1], a[2], a[3], a[4]); });
+      input.addEventListener('keydown', function(e) { if (e.key === 'Enter') { input.blur(); } });
+    });
 
   function fromEvent(e) {
     var r = pad.getBoundingClientRect();
