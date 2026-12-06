@@ -325,3 +325,69 @@ def test_withholding_a_gesture_tells_the_state_machine():
     entry.state_machine = MagicMock()
     assert a._confirmed_gesture(entry, pid, Gesture.SNAP) is None
     entry.state_machine.note_withheld.assert_called_once_with(Gesture.SNAP)
+
+
+# ── a withheld snap is sent once its track is confirmed ──────────────────────
+# 2026-12-05: walking in, two clean snaps a second after the camera picked the
+# person up were withheld and dropped; the second track was confirmed a second
+# later. A withheld SNAP now waits _WITHHELD_SNAP_GRACE_S for confirmation.
+
+def _withheld_then(confirm_at):
+    from core.state_machine import Gesture
+    from cameras.analyser import _LIVENESS_CONFIRM_MIN_GAP_S
+    a = _analyser()
+    a._match_persons([(None, CENTROID, True)], 640, 480, now=1000.0)
+    pid = _only_pid(a)
+    entry = a._persons[pid]
+    assert a._confirmed_gesture(entry, pid, Gesture.SNAP, 1000.5) is None
+    out = []
+    t = 1000.5
+    while t < 1000.5 + 4.0:
+        t = round(t + 0.1, 2)
+        if confirm_at is not None and abs(t - confirm_at) < 1e-6:
+            a._match_persons([(None, CENTROID, True)], 640, 480, now=t)
+        g = a._confirmed_gesture(entry, pid, None, t)
+        if g is not None:
+            out.append((t, g))
+    return out, entry
+
+
+def test_a_withheld_snap_is_sent_when_its_track_is_confirmed():
+    from core.state_machine import Gesture
+    out, entry = _withheld_then(confirm_at=1002.0)
+    assert out == [(1002.0, Gesture.SNAP)]          # once, the moment it is confirmed
+    assert entry.withheld_snap_at is None
+
+
+def test_a_withheld_snap_expires():
+    from cameras.analyser import _WITHHELD_SNAP_GRACE_S
+    out, _ = _withheld_then(confirm_at=round(1000.5 + _WITHHELD_SNAP_GRACE_S + 0.3, 2))
+    assert out == []
+
+
+def test_a_track_never_confirmed_never_fires():
+    out, _ = _withheld_then(confirm_at=None)
+    assert out == []
+
+
+def test_only_a_snap_waits():
+    from core.state_machine import Gesture
+    from cameras.analyser import _LIVENESS_CONFIRM_MIN_GAP_S
+    a = _analyser()
+    a._match_persons([(None, CENTROID, True)], 640, 480, now=1000.0)
+    pid = _only_pid(a)
+    entry = a._persons[pid]
+    assert a._confirmed_gesture(entry, pid, Gesture.FOLDED_ARMS, 1000.5) is None
+    a._match_persons([(None, CENTROID, True)], 640, 480,
+                     now=1000.0 + _LIVENESS_CONFIRM_MIN_GAP_S)
+    assert a._confirmed_gesture(entry, pid, None, 1002.1) is None
+
+
+def test_a_released_snap_counts_as_emitted_for_hold():
+    from core.state_machine import Gesture, GestureStateMachine, StateMachineConfig
+    sm = GestureStateMachine(StateMachineConfig())
+    sm._raise.snap_fired = True
+    sm.note_withheld(Gesture.SNAP)
+    assert sm._raise.snap_emitted is False
+    sm.note_released(Gesture.SNAP)
+    assert sm._raise.snap_emitted is True

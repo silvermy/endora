@@ -170,6 +170,11 @@ _DROPOUT_REPORT_MIN_S = 0.3
 # Shortest interval between two "fold ended without a nod" recordings for one
 # person — see CameraAnalyser._record_fold_without_nod.
 _NO_NOD_SAVE_GAP_S = 30.0
+# How long a SNAP withheld from an unconfirmed track waits for that track to be
+# confirmed before it is dropped. Measured 2026-12: confirmation followed the
+# withheld snap by about a second; longer than that, the late lights stop
+# reading as a response to the gesture.
+_WITHHELD_SNAP_GRACE_S = 2.0
 
 # A tracked pid only becomes exempt from the wrist-liveness check (i.e. only
 # becomes a "known centroid" other candidates can match against) after TWO
@@ -740,6 +745,9 @@ class _PersonEntry:
     no_nod_fold_at:    Optional[float] = None
     no_nod_dip:        float         = 0.0
     no_nod_saved_at:   Optional[float] = None
+    # When a SNAP was withheld for want of confirmation — see
+    # CameraAnalyser._confirmed_gesture.
+    withheld_snap_at:  Optional[float] = None
     # Liveness confirmation — see _LIVENESS_CONFIRM_WINDOW_S. Sticky once
     # True; confirmed_human pids (and pids still inside their own grace
     # period since last_genuine_live_at — see _known_centroids) contribute
@@ -1254,7 +1262,8 @@ class CameraAnalyser(threading.Thread):
                             note=f"fold ended without a nod: largest dip "
                                  f"{entry.no_nod_dip:.2f}")
 
-    def _confirmed_gesture(self, entry: "_PersonEntry", pid, gesture):
+    def _confirmed_gesture(self, entry: "_PersonEntry", pid, gesture,
+                           now: Optional[float] = None):
         """The gesture, if this track may fire it; otherwise None.
 
         Only a track confirmed human may fire. Admission is decided frame by
@@ -1262,13 +1271,37 @@ class CameraAnalyser(threading.Thread):
         on a quiet day: the painting's first FOLDED_ARMS on 2026-09-28 fired
         eleven seconds before its track was ever confirmed. Costs a real person
         at least _LIVENESS_CONFIRM_MIN_GAP_S after they appear.
+
+        That cost fell on the gesture the product exists for: walk in, raise
+        an arm. On 2026-12-05 two clean snaps a second after the camera
+        picked the person up were withheld and dropped; the second track was
+        confirmed one second later. So a withheld SNAP is kept for
+        _WITHHELD_SNAP_GRACE_S and sent late if its track is confirmed in that
+        time. A painting is never confirmed, so it still never fires.
         """
-        if gesture is None or entry.confirmed_human:
+        if gesture is not None and entry.confirmed_human:
+            entry.withheld_snap_at = None
             return gesture
-        entry.state_machine.note_withheld(gesture)
-        log.info("[%s] pid=%s %s withheld: not yet confirmed human",
-                 self.label, pid, gesture.name)
-        return None
+        if gesture is not None:
+            entry.state_machine.note_withheld(gesture)
+            if gesture in (Gesture.SNAP, Gesture.DOUBLE_SNAP) and now is not None:
+                entry.withheld_snap_at = now
+            log.info("[%s] pid=%s %s withheld: not yet confirmed human",
+                     self.label, pid, gesture.name)
+            return None
+        held = entry.withheld_snap_at
+        if held is None or now is None:
+            return None
+        if now - held > _WITHHELD_SNAP_GRACE_S:
+            entry.withheld_snap_at = None
+            return None
+        if not entry.confirmed_human:
+            return None
+        entry.withheld_snap_at = None
+        entry.state_machine.note_released(Gesture.SNAP)
+        log.info("[%s] pid=%s SNAP released %.1fs late: track now confirmed human",
+                 self.label, pid, now - held)
+        return Gesture.SNAP
 
     def _match_persons(
         self, detected: list, frame_w: int, frame_h: int, now: float
@@ -1843,7 +1876,7 @@ class CameraAnalyser(threading.Thread):
                         self._feedback.push_reading(reading)
 
                 gesture = self._confirmed_gesture(
-                    entry, pid, entry.state_machine.tick(reading, now))
+                    entry, pid, entry.state_machine.tick(reading, now), now)
                 self._record_fold_without_nod(entry, pid, reading, gesture, now)
                 if gesture is not None:
                     log.debug("[%s] pid=%d gesture: %s", self.label, pid, gesture)

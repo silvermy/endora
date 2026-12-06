@@ -618,6 +618,13 @@ class GestureStateMachine:
         elif gesture is Gesture.FOLDED_ARMS:
             self._pose_latch.pop(ArmState.FOLDED_ARMS, None)
 
+    def note_released(self, gesture: Gesture) -> None:
+        """A gesture withheld earlier was sent after all, once its track was
+        confirmed. The raise it came from now counts as emitted, so a HOLD may
+        follow it as it would any SNAP."""
+        if gesture in (Gesture.SNAP, Gesture.DOUBLE_SNAP) and self._raise.snap_fired:
+            self._raise.snap_emitted = True
+
     def is_enabled(self, gesture: Gesture) -> bool:
         return bool(getattr(self.c, self._ENABLE_ATTR[gesture], True))
 
