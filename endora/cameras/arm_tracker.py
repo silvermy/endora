@@ -451,6 +451,20 @@ class ArmTrackerConfig:
     # replays the same at 0.85 as at 0.80 — the nod is what rejects a resting
     # pose, not this.
     folded_extension_max: float = 0.85
+    # Folded forearms lie roughly level across the chest: the wrists a little
+    # above the elbows. In all 17 Jeannies labelled intended by 2026-12-17
+    # they sat 0.07-0.28 shoulder widths above them. The false ones fell
+    # outside on both sides: below the elbows when typing at a laptop or
+    # standing with hands low (-0.07 to -0.11), well above when holding
+    # something at the chest or face (0.37-0.69). Replayed over every
+    # labelled and failed-fold recording at -0.03 to 0.40: 4 of the 12 false
+    # Jeannies still firing stop, including all three from 12-14; no real
+    # one is lost, no resting fixture fires, and the share of real Jeannie
+    # frames reading folded stays at 43%. Not applied while a fold holds
+    # through a nod (see _fold_holds_through_nod): the shoulders move then.
+    # max <= 0 disables.
+    folded_wrist_above_elbow_min: float = -0.03
+    folded_wrist_above_elbow_max: float = 0.40
     # Ceiling on arm span — upper arm plus forearm — in shoulder widths.
     #
     # An occluded body reads LONG here, which is the opposite of what you
@@ -1450,6 +1464,15 @@ class ArmTracker:
                             and fold_top < rw[1] < fold_bottom)
                 bent = (l_ext <= self.c.folded_extension_max
                         and r_ext <= self.c.folded_extension_max)
+                arms_bent = bent
+                # Forearms level across the chest: how far the wrists sit
+                # above the elbows, in shoulder widths. See
+                # folded_wrist_above_elbow_min.
+                lift = (((le[1] - lw[1]) + (re[1] - rw[1])) / 2.0) / shoulder_w
+                level = (self.c.folded_wrist_above_elbow_max <= 0
+                         or self.c.folded_wrist_above_elbow_min <= lift
+                         <= self.c.folded_wrist_above_elbow_max)
+                bent = bent and level
                 # Arm span: upper arm plus forearm, in shoulder widths.
                 # extension is |shoulder-wrist| / (upper + fore), so the sum
                 # comes straight back out of the two numbers already
@@ -1487,7 +1510,7 @@ class ArmTracker:
                 if folded_now:
                     self._fold_strict_at = now
                 elif self._fold_holds_through_nod(
-                        now, hands_together, bent, proportioned, facing, reclined,
+                        now, hands_together, arms_bent, proportioned, facing, reclined,
                         posture, lw, rw, fold_top, fold_bottom, shoulder_w):
                     nodded, dip = self._note_fold_head(
                         now, sh_mid, px(NOSE), shoulder_w,
@@ -1515,10 +1538,15 @@ class ArmTracker:
                                        f"the shoulders (band "
                                        f"{-self.c.folded_chest_pad:.2f} to "
                                        f"{self.c.folded_chest_depth:.2f})")
-                        if not bent:
+                        if not arms_bent:
                             why.append(f"arms too straight (extension "
                                        f"{l_ext:.2f}/{r_ext:.2f}, max "
                                        f"{self.c.folded_extension_max:.2f})")
+                        if not level:
+                            why.append(f"forearms not level: wrists {lift:+.2f} "
+                                       f"shoulder widths above the elbows (band "
+                                       f"{self.c.folded_wrist_above_elbow_min:.2f} to "
+                                       f"{self.c.folded_wrist_above_elbow_max:.2f})")
                         if not proportioned:
                             why.append(f"arm span {span:.2f} (max "
                                        f"{self.c.folded_arm_span_max:.2f})")

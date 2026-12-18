@@ -382,6 +382,14 @@ REGISTRY: list[SettingField] = [
     SettingField("folded_extension_max", float, 0.85,
                   "FOLDED_ARMS: maximum arm straightness — folded arms are bent arms",
                   group="Gesture"),
+    SettingField("folded_wrist_above_elbow_min", float, -0.03,
+                  "FOLDED_ARMS: lowest the wrists may sit relative to the elbows, in "
+                  "shoulder widths (negative = below) — rejects hands low on a laptop",
+                  group="Gesture"),
+    SettingField("folded_wrist_above_elbow_max", float, 0.40,
+                  "FOLDED_ARMS: highest the wrists may sit above the elbows — rejects "
+                  "hands held up at the chest or face (0 = band off)",
+                  group="Gesture"),
     SettingField("facing_shoulder_min", float, 0.45,
                   "FOLDED_ARMS: minimum shoulder width as a fraction of torso length, "
                   "below which the body is not square to the camera. In profile the "
@@ -605,6 +613,7 @@ GESTURE_CRITICAL: list[str] = [
     "gesture_folded_arms_enable", "facing_shoulder_min",
     "folded_wrist_proximity", "folded_midline_max",
     "folded_chest_depth", "folded_extension_max",
+    "folded_wrist_above_elbow_min", "folded_wrist_above_elbow_max",
     "folded_resolution_min", "sustain_gap_s",
     "sustain_credit_ticks",
     "folded_lean_max_deg", "folded_knees_veto", "folded_knee_above_hip_max",

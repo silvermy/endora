@@ -1078,6 +1078,10 @@ class CameraAnalyser(threading.Thread):
             folded_resolution_min=float(getattr(s, 'folded_resolution_min', 1.60)),
             folded_visibility_min=float(getattr(s, 'folded_visibility_min', 0.50)),
             folded_extension_max=float(getattr(s, 'folded_extension_max', 0.85)),
+            folded_wrist_above_elbow_min=float(
+                getattr(s, 'folded_wrist_above_elbow_min', -0.03)),
+            folded_wrist_above_elbow_max=float(
+                getattr(s, 'folded_wrist_above_elbow_max', 0.40)),
             folded_arm_span_max=float(getattr(s, 'folded_arm_span_max', 2.00)),
             body_scale_min_ratio=float(getattr(s, 'body_scale_min_ratio', 0.55)),
             body_scale_min_samples=int(getattr(s, 'body_scale_min_samples', 5)),

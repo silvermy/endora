@@ -162,8 +162,10 @@ def _replay_resting(name, folder=REST, tracker_cfg=None, **sm_cfg):
 
 @pytest.mark.parametrize("name", RESTING)
 def test_the_recording_fires_without_the_nod(name):
-    # Documents the bug: each of these really did fire.
-    assert _replay_resting(name, folded_require_nod=False)
+    # Documents the bug: each of these really did fire (before the forearm
+    # band of 2026-12-17, which on its own also stops lying_hands_on_chest).
+    assert _replay_resting(name, tracker_cfg={"folded_wrist_above_elbow_max": 0.0},
+                           folded_require_nod=False)
 
 
 @pytest.mark.parametrize("name", RESTING)
@@ -392,3 +394,29 @@ def test_the_cost_a_shallow_real_nod():
     assert _replay_resting("seated_1", folder=REAL,
                            tracker_cfg={"folded_nod_min_dip": 0.18})
     assert _replay_resting("seated_1", folder=REAL) == []
+
+
+# ── forearms level across the chest ──────────────────────────────────────────
+# 2026-12-14: three false Jeannies with the wrists BELOW the elbows — typing at
+# a laptop, a second person standing with hands low, and the couch in the dark.
+# Real folded forearms put the wrists 0.07-0.28 shoulder widths above them.
+
+LOW_HANDS = ["laptop_typing", "second_person_hands_low", "couch_dark_hands_low"]
+
+
+@pytest.mark.parametrize("name", LOW_HANDS)
+def test_low_hands_fired_without_the_band(name):
+    assert _replay_resting(name, tracker_cfg={"folded_wrist_above_elbow_max": 0.0})
+
+
+@pytest.mark.parametrize("name", LOW_HANDS)
+def test_low_hands_are_not_folded_arms(name):
+    assert _replay_resting(name) == []
+
+
+@pytest.mark.parametrize("name", sorted(p.stem for p in REAL.glob("*.npz")))
+def test_the_band_changes_no_recorded_real_jeannie(name):
+    on = bool(_replay_resting(name, folder=REAL))
+    off = bool(_replay_resting(name, folder=REAL,
+                               tracker_cfg={"folded_wrist_above_elbow_max": 0.0}))
+    assert on == off

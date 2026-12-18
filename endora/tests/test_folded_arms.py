@@ -86,8 +86,13 @@ def _pose(*, wrist_gap=30.0, wrist_dy=45.0, elbow_out=70.0,
         le = ((ls[0] + lw[0]) / 2, (ls[1] + lw[1]) / 2)
         re = ((rs[0] + rw[0]) / 2, (rs[1] + rw[1]) / 2)
     else:
-        le = (cx + elbow_out, sh_y + wrist_dy * 0.6)
-        re = (cx - elbow_out, sh_y + wrist_dy * 0.6)
+        # Elbows a little BELOW the wrists: folded forearms lie level across
+        # the chest with the hands slightly raised. Recorded real Jeannies
+        # put the wrists 0.07-0.28 shoulder widths above the elbows (see
+        # folded_wrist_above_elbow_min); this helper once had them 0.21
+        # below, a pose nobody folds their arms in.
+        le = (cx + elbow_out, wy + 0.15 * shoulder_w)
+        re = (cx - elbow_out, wy + 0.15 * shoulder_w)
 
     P = lambda p: Point(p[0] / W, p[1] / H)
     V = lambda p, v: Point(p[0] / W, p[1] / H, v)

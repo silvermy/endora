@@ -334,6 +334,8 @@ class Settings:
     folded_resolution_min: float = 1.60
     folded_visibility_min: float = 0.50
     folded_extension_max: float = 0.85
+    folded_wrist_above_elbow_min: float = -0.03
+    folded_wrist_above_elbow_max: float = 0.40
     folded_arm_span_max: float = 2.00
     folded_lean_max_deg: float = 45.0
     folded_knees_veto: bool = False
