@@ -180,9 +180,31 @@ class TestRecorder:
             log.error("TestRecorder.save failed: %s", e)
             return None
 
-    def manual_capture(self, label: str = "manual") -> Optional[Path]:
-        """Triggered by the debug page 'Capture' button."""
-        return self.save(gesture_name="MANUAL", label=label)
+    def manual_capture(self, label: str = "manual") -> list[Path]:
+        """Triggered by the debug page's "Missed one" button: one file per
+        person seen in the last window_s, newest first.
+
+        It used to save only the busiest buffer, which is the right body only
+        when one person is tracked. On 2026-12-12 a second person was, and the
+        saved "miss" showed someone sitting perfectly still for 5 s while the
+        attempt itself went unrecorded. Which track was the attempt is the
+        question being asked, so every candidate is kept.
+        """
+        with self._lock:
+            latest = [(b[-1].t, pid) for pid, b in self._bufs.items() if b]
+        if not latest:
+            log.warning("TestRecorder.manual_capture: no one tracked, nothing to save")
+            return []
+        newest = max(t for t, _ in latest)
+        saved = []
+        for t, pid in sorted(latest, key=lambda tp: -tp[0]):
+            if newest - t > self._window_s:
+                continue
+            name = label if pid is None else f"{label}_pid{pid}"
+            path = self.save(gesture_name="MANUAL", label=name, pid=pid)
+            if path is not None:
+                saved.append(path)
+        return saved
 
     def stop(self) -> None:
         self._active = False

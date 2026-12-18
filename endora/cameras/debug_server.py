@@ -1172,7 +1172,9 @@ function doMissed() {
     .then(r => r.json())
     .then(d => {
       msg.style.color = d.ok ? '#59c' : '#c55';
-      msg.textContent = d.ok ? '✓ saved the last 5 seconds' : '✗ ' + (d.error || 'error');
+      const n = (d.files || []).length;
+      msg.textContent = d.ok ? '✓ saved the last 5 seconds' + (n > 1 ? ' for ' + n + ' people' : '')
+                             : '✗ ' + (d.error || 'error');
       setTimeout(() => { msg.textContent = ''; }, 5000);
     })
     .catch(() => { msg.style.color = '#c55'; msg.textContent = '✗ request failed'; });
@@ -1713,7 +1715,8 @@ class _Handler(BaseHTTPRequestHandler):
                 label = str(payload.get("label", "manual")).strip() or "manual"
                 saved = _recorder.manual_capture(label=label)
                 if saved:
-                    body = json.dumps({"ok": True, "file": str(saved)}).encode()
+                    body = json.dumps({"ok": True, "file": str(saved[0]),
+                                       "files": [str(p) for p in saved]}).encode()
                     self.send_response(200)
                 else:
                     body = json.dumps({"ok": False, "error": "buffer empty"}).encode()

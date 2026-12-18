@@ -136,16 +136,45 @@ def test_a_caller_with_no_person_tracking_still_works(tmp_path):
     r = _rec(tmp_path)
     for i in range(5):
         r.on_frame(_kps(78), 1280, 640, i / 10.0)
-    assert r.manual_capture(label="manual") is not None
+    assert len(r.manual_capture(label="manual")) == 1
 
 
-def test_a_manual_capture_picks_the_busiest_buffer(tmp_path):
+# ── "Missed one" saves everyone ───────────────────────────────────────────────
+# 2026-12-12: with a second person tracked, the button saved the busiest buffer
+# — someone sitting still for 5 s — and the attempt itself was never recorded.
+
+def test_a_manual_capture_saves_every_recent_person(tmp_path):
     r = _rec(tmp_path)
     for i in range(3):
         r.on_frame(_kps(22), 1280, 640, i / 10.0, pid=6)
     for i in range(10):
         r.on_frame(_kps(78), 1280, 640, i / 10.0, pid=0)
-    assert _width(r.manual_capture(label="m")) == pytest.approx(78, abs=1)
+    saved = r.manual_capture(label="missed")
+    assert sorted(_width(p) for p in saved) == pytest.approx([22, 78], abs=1)
+    assert sorted(p.name.split("_", 1)[1] for p in saved) == ["missed_pid0.npz",
+                                                             "missed_pid6.npz"]
+
+
+def test_a_person_gone_for_longer_than_the_window_is_left_out(tmp_path):
+    r = _rec(tmp_path)
+    r.on_frame(_kps(22), 1280, 640, 0.0, pid=6)          # last seen at 0 s
+    for i in range(10):
+        r.on_frame(_kps(78), 1280, 640, 6.0 + i / 10.0, pid=0)
+    saved = r.manual_capture(label="missed")
+    assert [_width(p) for p in saved] == pytest.approx([78], abs=1)
+
+
+def test_the_labelling_page_reads_a_missed_file_as_missed_with_its_person(tmp_path):
+    from cameras.labeler import _parse_name
+    r = _rec(tmp_path)
+    r.on_frame(_kps(78), 1280, 640, 0.0, pid=1228)
+    [p] = r.manual_capture(label="missed")
+    meta = _parse_name(p.name)
+    assert meta["gesture"] == "missed" and meta["pid"] == "1228"
+
+
+def test_nobody_tracked_saves_nothing(tmp_path):
+    assert _rec(tmp_path).manual_capture(label="missed") == []
 
 
 def test_saving_an_unknown_person_is_harmless(tmp_path):
