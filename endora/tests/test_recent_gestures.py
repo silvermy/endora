@@ -121,3 +121,34 @@ def test_a_jeannie_without_a_pose_photo_falls_back_to_the_gesture_photo(store):
                      "filename": "arms_down.jpg"}]
     [row] = ds._recent_gestures()
     assert row["photo"] == "arms_down.jpg"
+
+
+# ── /label/last: the sofa button labels the newest card ─────────────────────
+
+def test_label_last_labels_every_recording_of_newest_card(store):
+    rec, _ = store
+    rec("1000_A_snap_pid1.npz")
+    rec("1100_A_snap_pid2.npz")
+    rec("1101_A_snap_pid3.npz")                # same body, split track
+    res = ds._label_last("not_intended", now=1110)
+    assert res["ok"] and res["gesture"] == "snap"
+    labels = labeler.get_labels()
+    assert labels["1100_A_snap_pid2.npz"]["label"] == "not_intended"
+    assert labels["1101_A_snap_pid3.npz"]["label"] == "not_intended"
+    assert "1000_A_snap_pid1.npz" not in labels
+
+
+def test_label_last_refuses_a_stale_fire(store):
+    rec, _ = store
+    rec("1000_A_folded_arms_pid1.npz")
+    res = ds._label_last("intended", now=1000 + ds.LABEL_LAST_MAX_AGE_S + 1)
+    assert not res["ok"]
+    assert labeler.get_labels() == {}
+
+
+def test_label_last_rejects_unknown_label_and_empty_store(store):
+    assert not ds._label_last("intended", now=0)["ok"]       # nothing fired
+    rec, _ = store
+    rec("1000_A_snap_pid1.npz")
+    assert not ds._label_last("fp", now=1001)["ok"]
+    assert labeler.get_labels() == {}

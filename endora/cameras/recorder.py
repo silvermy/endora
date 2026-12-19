@@ -120,9 +120,12 @@ class TestRecorder:
             self._recorder.on_gesture(gesture, self.label, pid=pid)
     """
 
-    def __init__(self, window_s: float = 5.0, save_dir: Path = _SAVE_DIR,
-                 crop_window_s: float = 2.0, crop_interval_s: float = 0.33,
-                 max_crops: int = 6):
+    # 15 s, not 5: a miss is reported with a button press from the sofa, and
+    # by the time it is reached for the attempt has slid out of a 5 s window
+    # (and the 2 s of crops this used to keep). ~1 MB of crops per person.
+    def __init__(self, window_s: float = 15.0, save_dir: Path = _SAVE_DIR,
+                 crop_window_s: float = 15.0, crop_interval_s: float = 0.5,
+                 max_crops: int = 30):
         self._window_s = window_s
         self._save_dir = Path(save_dir)
         self._photos_dir = self._save_dir / "photos"

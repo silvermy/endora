@@ -360,6 +360,35 @@ def _recent_gestures(n: int = 6) -> list:
     return rows
 
 
+# A physical button (the Z-Wave one by the sofa, via Home Assistant) has no
+# screen to pick a card on, so it labels the newest one. Pressed long after
+# the last fire it would land on a gesture nobody remembers judging, so an
+# old fire is refused instead of labelled.
+LABEL_LAST_MAX_AGE_S = 300.0
+
+
+def _label_last(label: str, max_age_s: float = LABEL_LAST_MAX_AGE_S,
+                now: Optional[float] = None) -> dict:
+    """Label the newest fired gesture (every recording in its card)."""
+    from cameras import labeler
+    if label not in labeler.LABELS:
+        return {"ok": False, "error": f"label must be one of {labeler.LABELS}"}
+    rows = _recent_gestures(1)
+    if not rows:
+        return {"ok": False, "error": "nothing has fired yet"}
+    row = rows[0]
+    age = (time.time() if now is None else now) - float(row["ts"])
+    if age > max_age_s:
+        return {"ok": False, "error": f"last gesture fired {int(age)} s ago "
+                                      f"(limit {int(max_age_s)} s)",
+                "name": row["name"]}
+    ok = all(labeler.set_label(n, label, "from button") for n in row["names"])
+    log.info("[label] last gesture %s (%s, %.0fs ago) → %s",
+             row["name"], row["gesture"], age, label)
+    return {"ok": ok, "name": row["name"], "gesture": row["gesture"],
+            "label": label, "age_s": round(age, 1)}
+
+
 # Held poses fire at the END of the hold, and by the time the gesture photo is
 # taken the arms are often already coming down: the first Jeannie anyone tried
 # to judge from the strip showed a man with his arms at his sides. The photo
@@ -783,7 +812,7 @@ input[type=range]:focus::-webkit-slider-thumb{box-shadow:0 0 0 2px #0d0d0d,0 0 0
       <div id="rlist"><div class="rempty">nothing has fired yet</div></div>
     </div>
     <div id="dlrow">
-      <button id="missbtn" class="fbtn" onclick="doMissed()" title="You just did a gesture and nothing fired: save the last 5 seconds as a recording to study">? Missed one &mdash; save it</button>
+      <button id="missbtn" class="fbtn" onclick="doMissed()" title="You just did a gesture and nothing fired: save the last 15 seconds as a recording to study">? Missed one &mdash; save it</button>
       <a id="capbtn" href="captures" target="_blank" title="Captures" class="fbtn">&#128249; Captures</a>
       <a id="dlbtn" href="feedback/download" download="feedback.jsonl" onclick="downloadFeedback(event)" title="Download feedback.jsonl" class="fbtn">&#11015; feedback.<wbr>jsonl</a>
     </div>
@@ -1163,7 +1192,7 @@ loadRecent();
 setInterval(loadRecent, 5000);
 
 // "Missed one": nothing fired, so there is no gesture to label — save the
-// last 5 seconds as a recording instead, which can be replayed later.
+// last 15 seconds as a recording instead, which can be replayed later.
 function doMissed() {
   const msg = document.getElementById('missmsg');
   msg.style.color = '#888'; msg.textContent = 'saving…';
@@ -1173,7 +1202,7 @@ function doMissed() {
     .then(d => {
       msg.style.color = d.ok ? '#59c' : '#c55';
       const n = (d.files || []).length;
-      msg.textContent = d.ok ? '✓ saved the last 5 seconds' + (n > 1 ? ' for ' + n + ' people' : '')
+      msg.textContent = d.ok ? '✓ saved the last 15 seconds' + (n > 1 ? ' for ' + n + ' people' : '')
                              : '✗ ' + (d.error || 'error');
       setTimeout(() => { msg.textContent = ''; }, 5000);
     })
@@ -1691,6 +1720,21 @@ class _Handler(BaseHTTPRequestHandler):
                                    str(payload.get("note", "")))
             body = json.dumps({"ok": ok}).encode()
             self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path == "/label/last":
+            length = int(self.headers.get("Content-Length", 0))
+            try:
+                payload = json.loads(self.rfile.read(length)) if length else {}
+            except Exception:
+                payload = {}
+            result = _label_last(str(payload.get("label", "")))
+            body = json.dumps(result).encode()
+            self.send_response(200 if result["ok"] else 409)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
