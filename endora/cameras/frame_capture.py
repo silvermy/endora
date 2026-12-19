@@ -74,6 +74,9 @@ class FrameCapture:
         gesture: Optional[str] = None,
         forearm_dy: float = 0.0,
         upright: Optional[bool] = None,
+        event_id: Optional[str] = None,
+        extra_meta: Optional[dict] = None,
+        raw_crop: Optional[np.ndarray] = None,
     ) -> Optional[Path]:
         """Save *frame* as JPEG plus a JSON sidecar. Returns saved path or None."""
         ts = time.time()
@@ -90,13 +93,29 @@ class FrameCapture:
             "forearm_dy": round(forearm_dy, 4),
             "upright": upright,
         }
+        if event_id is not None:
+            meta["event_id"] = event_id
+        if extra_meta:
+            for k, v in extra_meta.items():
+                meta.setdefault(k, v)
 
         try:
             ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
             if not ok:
                 return None
+            raw_bytes: Optional[bytes] = None
+            if raw_crop is not None and raw_crop.size > 0:
+                ok_raw, buf_raw = cv2.imencode(".jpg", raw_crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                if ok_raw:
+                    raw_bytes = buf_raw.tobytes()
             with self._lock:
                 jpg_path.write_bytes(buf.tobytes())
+                if raw_bytes is not None:
+                    raw_name = f"{stem}_raw.jpg"
+                    meta["raw_crop"] = raw_name
+                    target_raw = self._keep_dir if event_type.startswith("gesture_") else self._dir
+                    target_raw.mkdir(parents=True, exist_ok=True)
+                    (target_raw / raw_name).write_bytes(raw_bytes)
                 meta_path.write_text(json.dumps(meta))
                 if event_type.startswith("gesture_"):
                     jpg_path = self._keep(stem, ts)

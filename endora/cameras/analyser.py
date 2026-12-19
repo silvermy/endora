@@ -32,6 +32,7 @@ from cameras.arm_tracker import (
     LEFT_ELBOW, RIGHT_ELBOW, LEFT_WRIST, RIGHT_WRIST,
 )
 from cameras.frame_capture import FrameCapture
+from cameras.recorder import _extract_person_crop
 from core.state_machine import (
     Gesture, GestureStateMachine, StateMachineConfig,
 )
@@ -1739,6 +1740,13 @@ class CameraAnalyser(threading.Thread):
                         kps_row = getattr(e.last_lm, "kps", None)
                         if kps_row is not None and e.last_seen == now:
                             self._recorder.on_frame(kps_row, pw, ph, now, pid=pid)
+                            _pbox = None
+                            if _cached_kps is not None and _cached_boxes is not None:
+                                for _bi in range(len(_cached_kps)):
+                                    if _cached_kps[_bi] is kps_row or np.array_equal(_cached_kps[_bi], kps_row):
+                                        _pbox = _cached_boxes[_bi]
+                                        break
+                            self._recorder.record_crop(pid, _pbox, proc_frame, now)
 
             # ── Hand landmarks (grlib / MediaPipe Hands) ──────────────────
             # Only run when at least one person has an arm raised — avoids
@@ -1796,6 +1804,9 @@ class CameraAnalyser(threading.Thread):
             # ── Per-person gesture processing ──────────────────────────────
             _primary_reading: Optional[object] = None
             _primary_gesture: Optional[Gesture] = None
+            _primary_event_id: Optional[str] = None
+            _primary_meta: Optional[dict] = None
+            _primary_raw_crop: Optional[np.ndarray] = None
 
             for pid, entry in list(self._persons.items()):
                 # Only a frame on which this person was actually detected.
@@ -1902,10 +1913,37 @@ class CameraAnalyser(threading.Thread):
                         entry.chimed_this_sweep = True
                         self._chime.notify()
                     self.on_candidate(gesture, 1.0, self.label)
+                    _pbox = None
+                    _kps_row = getattr(entry.last_lm, "kps", None)
+                    if _kps_row is not None and _cached_kps is not None and _cached_boxes is not None:
+                        for _bi in range(len(_cached_kps)):
+                            if _cached_kps[_bi] is _kps_row or np.array_equal(_cached_kps[_bi], _kps_row):
+                                _pbox = _cached_boxes[_bi]
+                                break
+                    _wrist_vis = None
+                    if _kps_row is not None and len(_kps_row) > 10:
+                        _wrist_vis = round(float(min(_kps_row[9, 2], _kps_row[10, 2])), 3)
+                    _gmeta = {
+                        "camera": self.label,
+                        "elevation": round(float(reading.elevation), 3) if reading else 0.0,
+                        "extension": round(float(reading.extension), 3) if reading else 0.0,
+                        "sweep_climb": round(float(reading.sweep_climb), 3) if reading else 0.0,
+                        "sweep_rate": round(float(reading.sweep_rate), 3) if reading else 0.0,
+                        "nod_dip": round(float(reading.nod_dip), 3) if reading else 0.0,
+                        "upright": bool(reading.upright) if (reading and reading.upright is not None) else None,
+                        "box_conf": round(float(_pbox[4]), 3) if (_pbox is not None and len(_pbox) >= 5) else None,
+                        "wrist_vis_min": _wrist_vis,
+                    }
                     if self._recorder is not None:
                         # This person's buffer, so the trace and the gesture
                         # describe the same body.
-                        self._recorder.on_gesture(gesture, self.label, pid=pid)
+                        _rec_path = self._recorder.on_gesture(
+                            gesture, self.label, pid=pid, meta=_gmeta,
+                        )
+                        if _rec_path is not None:
+                            _primary_event_id = _rec_path.stem
+                    _primary_meta = _gmeta
+                    _primary_raw_crop = _extract_person_crop(proc_frame, _pbox)
                     _primary_gesture = gesture
 
                 # Prefer the arm-up person's reading for the debug overlay
@@ -1998,6 +2036,9 @@ class CameraAnalyser(threading.Thread):
                             gesture=_primary_gesture.name if _primary_gesture else None,
                             forearm_dy=r.forearm_dy if r else 0.0,
                             upright=r.upright if r else None,
+                            event_id=_primary_event_id if _primary_gesture is not None else None,
+                            extra_meta=_primary_meta if _primary_gesture is not None else None,
+                            raw_crop=_primary_raw_crop if _primary_gesture is not None else None,
                         )
                     except Exception as e:
                         log.debug("[%s] frame capture error: %s", self.label, e)

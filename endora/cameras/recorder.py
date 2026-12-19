@@ -34,6 +34,7 @@ Replay in tests:
 from __future__ import annotations
 
 import collections
+import json
 import logging
 import os
 import threading
@@ -42,6 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+import cv2
 import numpy as np
 
 log = logging.getLogger(__name__)
@@ -51,10 +53,53 @@ _SAVE_DIR = Path(os.environ.get("ENDORA_CAPTURE_DIR", "/data/test_captures"))
 
 @dataclass
 class _Frame:
-    keypoints: np.ndarray   # [17, 3] float32
+    keypoints: np.ndarray              # [17, 3] float32
     frame_w: int
     frame_h: int
-    t: float                # monotonic timestamp
+    t: float                           # monotonic timestamp
+    box: Optional[np.ndarray] = None   # [5] float32 (x1, y1, x2, y2, conf)
+
+
+def _extract_person_crop(
+    frame: np.ndarray,
+    box: Optional[np.ndarray],
+    margin: float = 0.20,
+    max_side: int = 512,
+) -> Optional[np.ndarray]:
+    """Return an unannotated BGR crop around *box* (expanded by *margin*),
+    scaled down so its longest side is at most *max_side*. Falls back to the
+    full frame if *box* is None."""
+    if frame is None or frame.size == 0:
+        return None
+    fh, fw = frame.shape[:2]
+    if box is not None and len(box) >= 4:
+        x1, y1, x2, y2 = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+        bw, bh = max(1.0, x2 - x1), max(1.0, y2 - y1)
+        cx1 = max(0, int(x1 - bw * margin))
+        cy1 = max(0, int(y1 - bh * margin))
+        cx2 = min(fw, int(x2 + bw * margin + 0.5))
+        cy2 = min(fh, int(y2 + bh * margin + 0.5))
+        crop = frame[cy1:cy2, cx1:cx2] if (cx2 > cx1 and cy2 > cy1) else frame
+    else:
+        crop = frame
+    ch, cw = crop.shape[:2]
+    longest = max(ch, cw)
+    if max_side > 0 and longest > max_side:
+        scale = max_side / float(longest)
+        crop = cv2.resize(
+            crop,
+            (max(1, int(round(cw * scale))), max(1, int(round(ch * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    return crop
+
+
+def _encode_jpeg(img: np.ndarray, quality: int = 85) -> Optional[bytes]:
+    try:
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        return buf.tobytes() if ok else None
+    except Exception:
+        return None
 
 
 # A pid whose buffer has gone this long without a frame is dropped, so that
@@ -75,15 +120,23 @@ class TestRecorder:
             self._recorder.on_gesture(gesture, self.label, pid=pid)
     """
 
-    def __init__(self, window_s: float = 5.0, save_dir: Path = _SAVE_DIR):
+    def __init__(self, window_s: float = 5.0, save_dir: Path = _SAVE_DIR,
+                 crop_window_s: float = 2.0, crop_interval_s: float = 0.33,
+                 max_crops: int = 6):
         self._window_s = window_s
-        self._save_dir = save_dir
+        self._save_dir = Path(save_dir)
+        self._photos_dir = self._save_dir / "photos"
+        self._crop_window_s = crop_window_s
+        self._crop_interval_s = crop_interval_s
+        self._max_crops = max_crops
         self._lock = threading.Lock()
         # One rolling buffer per tracked person — see the module docstring
         # for why a single shared buffer could not be trusted. The key is
         # whatever the caller passes as pid; None is its own buffer, which is
         # what a caller with no person tracking gets.
         self._bufs: dict[object, collections.deque] = {}
+        # Parallel rolling buffer of unannotated person crop JPEGs: (t, bytes).
+        self._crop_bufs: dict[object, collections.deque] = {}
         self._active = True
         log.info("TestRecorder active — captures → %s", save_dir)
 
@@ -111,24 +164,63 @@ class TestRecorder:
             for key in [k for k, b in self._bufs.items()
                         if b and t - b[-1].t > _PID_IDLE_DROP_S]:
                 del self._bufs[key]
+                self._crop_bufs.pop(key, None)
+
+    def record_crop(self, pid: object, box: Optional[np.ndarray],
+                    frame: Optional[np.ndarray], t: float,
+                    margin: float = 0.20, max_side: int = 512) -> None:
+        """Attach *box* to the latest keypoint frame for *pid* and sample an
+        unannotated person crop JPEG into that person's burst buffer."""
+        if not self._active:
+            return
+        box_arr = (
+            np.asarray(box[:5], dtype=np.float32).copy()
+            if box is not None and len(box) >= 5 else None
+        )
+        with self._lock:
+            buf = self._bufs.get(pid)
+            if buf and box_arr is not None:
+                buf[-1].box = box_arr
+            cbuf = self._crop_bufs.setdefault(pid, collections.deque())
+            if cbuf and (t - cbuf[-1][0]) < self._crop_interval_s:
+                return
+        if frame is None:
+            return
+        crop = _extract_person_crop(frame, box_arr, margin=margin, max_side=max_side)
+        if crop is None:
+            return
+        jpeg = _encode_jpeg(crop)
+        if jpeg is None:
+            return
+        cutoff = t - self._crop_window_s
+        with self._lock:
+            cbuf = self._crop_bufs.setdefault(pid, collections.deque())
+            cbuf.append((t, jpeg))
+            while cbuf and cbuf[0][0] < cutoff:
+                cbuf.popleft()
+            while len(cbuf) > self._max_crops:
+                cbuf.popleft()
 
     def on_gesture(self, gesture, camera_label: str = "",
-                   pid: object = None) -> None:
+                   pid: object = None,
+                   meta: Optional[dict] = None) -> Optional[Path]:
         """Auto-save when a gesture fires (gesture is a Gesture enum value).
 
         Saves the buffer belonging to the person who fired it, so the trace
-        and the gesture describe the same body.
+        and the gesture describe the same body. Returns the saved .npz path.
         """
         label = f"{camera_label}_{gesture.name.lower()}".strip("_")
         if pid is not None:
             label = f"{label}_pid{pid}"
-        self.save(gesture_name=gesture.name, label=label, pid=pid)
+        return self.save(gesture_name=gesture.name, label=label, pid=pid, meta=meta)
 
     # ── Save ─────────────────────────────────────────────────────────────
 
     def save(self, gesture_name: str = "UNKNOWN", label: str = "manual",
-             pid: object = None, note: str = "") -> Optional[Path]:
-        """Flush one person's buffer to a .npz file and return the path.
+             pid: object = None, note: str = "",
+             meta: Optional[dict] = None) -> Optional[Path]:
+        """Flush one person's buffer to a .npz file (plus any raw crop burst
+        and sidecar JSON) and return the .npz path.
 
         With no pid, saves the longest buffer currently held — a manual
         capture has no person in mind, and the busiest track is the best
@@ -136,17 +228,25 @@ class TestRecorder:
         """
         with self._lock:
             if pid is not None:
+                chosen_pid = pid
                 frames = list(self._bufs.get(pid, ()))
             elif self._bufs:
-                frames = list(max(self._bufs.values(), key=len))
+                chosen_pid, chosen_buf = max(self._bufs.items(), key=lambda kv: len(kv[1]))
+                frames = list(chosen_buf)
             else:
+                chosen_pid = None
                 frames = []
+            crops = list(self._crop_bufs.get(chosen_pid, ()))
 
         if not frames:
             log.warning("TestRecorder.save: buffer empty, nothing to save")
             return None
 
         kps_list = [f.keypoints for f in frames]
+        boxes_arr = np.full((len(frames), 5), np.nan, dtype=np.float32)
+        for i, f in enumerate(frames):
+            if f.box is not None and len(f.box) >= 5:
+                boxes_arr[i] = f.box[:5]
         t0 = frames[0].t
         t_offsets = np.array([f.t - t0 for f in frames], dtype=np.float64)
         frame_w = frames[-1].frame_w
@@ -156,16 +256,19 @@ class TestRecorder:
         # and silently overwrite each other; that is exactly the case these
         # per-person buffers exist to tell apart.
         self._save_dir.mkdir(parents=True, exist_ok=True)
-        ts = int(time.time())
+        now_wall = time.time()
+        ts = int(now_wall)
         fname = self._save_dir / f"{ts}_{label}.npz"
         n = 1
         while fname.exists():
             fname = self._save_dir / f"{ts}_{label}_{n}.npz"
             n += 1
+        stem = fname.stem
+        meta_dict = dict(meta) if meta else {}
         try:
-            np.savez_compressed(
-                fname,
+            save_kwargs = dict(
                 keypoints=np.stack(kps_list, axis=0),
+                boxes=boxes_arr,
                 t_offsets=t_offsets,
                 frame_w=np.int32(frame_w),
                 frame_h=np.int32(frame_h),
@@ -173,8 +276,37 @@ class TestRecorder:
                 gesture=np.array(gesture_name),
                 pid=np.array("" if pid is None else str(pid)),
                 note=np.array(note),
+                event_id=np.array(stem),
             )
-            log.info("TestRecorder: saved %d frames → %s", len(frames), fname)
+            if meta_dict:
+                save_kwargs["meta_json"] = np.array(json.dumps(meta_dict))
+            np.savez_compressed(fname, **save_kwargs)
+
+            crop_files: list[str] = []
+            if crops:
+                self._photos_dir.mkdir(parents=True, exist_ok=True)
+                for idx, (_, jpeg_bytes) in enumerate(crops):
+                    cname = f"{stem}_crop_{idx:02d}.jpg"
+                    (self._photos_dir / cname).write_bytes(jpeg_bytes)
+                    crop_files.append(cname)
+                sidecar = {
+                    "event_id": stem,
+                    "timestamp": now_wall,
+                    "camera": meta_dict.get("camera", ""),
+                    "event_type": f"burst_{gesture_name}",
+                    "gesture": gesture_name,
+                    "pid": "" if pid is None else str(pid),
+                    "label": label,
+                    "crop_files": crop_files,
+                    "crop_t_offsets": [round(float(ct - t0), 3) for ct, _ in crops],
+                    **meta_dict,
+                }
+                (self._photos_dir / f"{stem}_burst.json").write_text(
+                    json.dumps(sidecar, indent=1)
+                )
+
+            log.info("TestRecorder: saved %d frames (+%d crops) → %s",
+                     len(frames), len(crop_files), fname)
             return fname
         except Exception as e:
             log.error("TestRecorder.save failed: %s", e)
