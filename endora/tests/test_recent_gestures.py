@@ -152,3 +152,18 @@ def test_label_last_rejects_unknown_label_and_empty_store(store):
     rec("1000_A_snap_pid1.npz")
     assert not ds._label_last("fp", now=1001)["ok"]
     assert labeler.get_labels() == {}
+
+
+def test_a_refused_press_is_logged(store, caplog):
+    """The answer goes to Home Assistant, which shows it to nobody: the log is
+    the only place a press that labelled nothing can be seen afterwards."""
+    import logging
+    rec, _ = store
+    with caplog.at_level(logging.INFO):
+        ds._label_last("intended", now=0)                          # nothing fired
+        rec("1000_A_snap_pid1.npz")
+        ds._label_last("not_intended", now=1000 + ds.LABEL_LAST_MAX_AGE_S + 1)
+    refused = [r.getMessage() for r in caplog.records if "press refused" in r.getMessage()]
+    assert len(refused) == 2
+    assert "nothing has fired yet" in refused[0]
+    assert "1000_A_snap_pid1.npz" in refused[1] and "not_intended" in refused[1]

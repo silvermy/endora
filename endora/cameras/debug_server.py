@@ -369,16 +369,25 @@ LABEL_LAST_MAX_AGE_S = 300.0
 
 def _label_last(label: str, max_age_s: float = LABEL_LAST_MAX_AGE_S,
                 now: Optional[float] = None) -> dict:
-    """Label the newest fired gesture (every recording in its card)."""
+    """Label the newest fired gesture (every recording in its card).
+
+    A refused press is logged as well as returned. The button's answer goes to
+    Home Assistant, which shows it to nobody, so a press that labelled nothing
+    used to leave no trace anywhere a review of the presses would look.
+    """
     from cameras import labeler
     if label not in labeler.LABELS:
+        log.info("[label] press refused: unknown label %r", label)
         return {"ok": False, "error": f"label must be one of {labeler.LABELS}"}
     rows = _recent_gestures(1)
     if not rows:
+        log.info("[label] press refused → %s: nothing has fired yet", label)
         return {"ok": False, "error": "nothing has fired yet"}
     row = rows[0]
     age = (time.time() if now is None else now) - float(row["ts"])
     if age > max_age_s:
+        log.info("[label] press refused → %s: last gesture %s fired %.0fs ago "
+                 "(limit %.0fs)", label, row["name"], age, max_age_s)
         return {"ok": False, "error": f"last gesture fired {int(age)} s ago "
                                       f"(limit {int(max_age_s)} s)",
                 "name": row["name"]}
