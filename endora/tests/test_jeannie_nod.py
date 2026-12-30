@@ -420,3 +420,26 @@ def test_the_band_changes_no_recorded_real_jeannie(name):
     off = bool(_replay_resting(name, folder=REAL,
                                tracker_cfg={"folded_wrist_above_elbow_max": 0.0}))
     assert on == off
+
+
+# ── standing, the hands pass each other ──────────────────────────────────────
+# 2026-12-26: someone standing with the hands loosely in front of the chest,
+# +0.66 shoulder widths short of passing. Real standing Jeannies: -0.56 to
+# +0.16. Seated, the model never sees the hands pass (+0.09 to +0.64), so the
+# limit must not reach a seated one: at a flat 0.50 both fixtures below, real
+# and labelled intended, stop firing.
+
+def test_standing_with_loose_hands_fired_without_the_limit():
+    assert _replay_resting("standing_hands_loose_1226",
+                           tracker_cfg={"folded_hands_gap_max": 0.0})
+
+
+def test_standing_with_loose_hands_is_not_a_jeannie():
+    assert _replay_resting("standing_hands_loose_1226") == []
+
+
+@pytest.mark.parametrize("name", ["seated_wide_1022", "seated_wide_1101"])
+def test_a_seated_jeannie_with_wide_hands_still_fires(name):
+    assert _replay_resting(name, folder=REAL)
+    assert _replay_resting(name, folder=REAL,
+                           tracker_cfg={"folded_hands_gap_max_seated": 0.50}) == []

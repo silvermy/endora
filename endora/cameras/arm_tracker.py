@@ -349,6 +349,15 @@ class ArmTrackerConfig:
     # of 16, and loses none of the 44 labelled real snaps that replay nor any
     # unlabelled snap since 10-21.
     other_hand_rise_max: float = 0.60
+    # The veto also holds if the other hand was up in this many of the frames
+    # from the last other_hand_memory_s. In a stretch the model misplaces one
+    # hand for a frame or two, and a snap fired on exactly those (2026-12-22
+    # 13:33, both arms spread wide). Replayed over every labelled snap: 3
+    # false ones stop, no real one is lost, one (11-30 18:12) needs a frame
+    # more. Fewer frames refused real snaps whose other hand flickered up. A
+    # count, so at a slow sample rate it simply never applies. 0 disables.
+    other_hand_memory_frames: int = 4
+    other_hand_memory_s: float = 0.8
     # Elevation at/above which an arm counts as "on its way up" for the
     # early chime.
     arm_rising_elevation: float = 0.45
@@ -451,6 +460,25 @@ class ArmTrackerConfig:
     # replays the same at 0.85 as at 0.80 — the nod is what rejects a resting
     # pose, not this.
     folded_extension_max: float = 0.85
+    # Standing, folded forearms overlap and the hands pass each other. This
+    # is the gap between them along the shoulder line, in shoulder widths,
+    # NEGATIVE once they have passed; folded_wrist_proximity is the plain
+    # distance and cannot tell crossed from merely near. Real standing
+    # Jeannies measured -0.56 to +0.16; people standing with their hands
+    # loosely together +0.39 to +0.66.
+    #
+    # Seated is separate, and off, because the model never sees seated hands
+    # pass: real ones measured +0.09 to +0.64, inside the resting range, and
+    # a 0.50 limit rejecting them is what 2026-10-03 had to undo. Replayed
+    # 2026-12-30 over every labelled Jeannie: standing alone stops 3 of the
+    # 13 false ones still firing and loses no real one; seated at 0.50 too
+    # stops 8 and loses 2 real seated ones (10-22 11:11, 11-01 10:21).
+    # Either <= 0 disables it.
+    folded_hands_gap_max: float = 0.50
+    folded_hands_gap_max_seated: float = 0.0
+    # Knees this many shoulder widths below the hips, both clearly seen,
+    # count as standing: seated measured up to 0.53, standing from 1.09.
+    folded_standing_knee_drop: float = 0.80
     # Folded forearms lie roughly level across the chest: the wrists a little
     # above the elbows. In all 17 Jeannies labelled intended by 2026-12-17
     # they sat 0.07-0.28 shoulder widths above them. The false ones fell
@@ -791,6 +819,8 @@ class ArmTracker:
         self._pending_last: float = 0.0
         # Last frame that passed every fold test — see _fold_holds_through_nod.
         self._fold_strict_at: Optional[float] = None
+        # (time, left hand up, right hand up) — see other_hand_memory_frames.
+        self._over_hist: Deque[Tuple[float, bool, bool]] = deque()
         # Rolling per-arm history for the trajectory checks.
         self._hist: Deque[_HistSample] = deque()
         # Recent body sizes for this track, for the scale-stability check —
@@ -1465,6 +1495,15 @@ class ArmTracker:
                 bent = (l_ext <= self.c.folded_extension_max
                         and r_ext <= self.c.folded_extension_max)
                 arms_bent = bent
+                hands_gap = (_toward_left(lw) - _toward_left(rw)) / shoulder_w
+                standing = (hip_mid is not None
+                            and min(vis(LEFT_KNEE), vis(RIGHT_KNEE))
+                                >= self.c.folded_posture_visibility_min
+                            and ((lk[1] + rk[1]) / 2.0 - hip_mid[1]) / shoulder_w
+                                >= self.c.folded_standing_knee_drop)
+                gap_max = (self.c.folded_hands_gap_max if standing
+                           else self.c.folded_hands_gap_max_seated)
+                overlapped = gap_max <= 0 or hands_gap <= gap_max
                 # Forearms level across the chest: how far the wrists sit
                 # above the elbows, in shoulder widths. See
                 # folded_wrist_above_elbow_min.
@@ -1472,7 +1511,7 @@ class ArmTracker:
                 level = (self.c.folded_wrist_above_elbow_max <= 0
                          or self.c.folded_wrist_above_elbow_min <= lift
                          <= self.c.folded_wrist_above_elbow_max)
-                bent = bent and level
+                bent = bent and level and overlapped
                 # Arm span: upper arm plus forearm, in shoulder widths.
                 # extension is |shoulder-wrist| / (upper + fore), so the sum
                 # comes straight back out of the two numbers already
@@ -1542,6 +1581,10 @@ class ArmTracker:
                             why.append(f"arms too straight (extension "
                                        f"{l_ext:.2f}/{r_ext:.2f}, max "
                                        f"{self.c.folded_extension_max:.2f})")
+                        if not overlapped:
+                            why.append(f"forearms not overlapped: hands "
+                                       f"{hands_gap:+.2f} shoulder widths short of "
+                                       f"passing (max {gap_max:.2f})")
                         if not level:
                             why.append(f"forearms not level: wrists {lift:+.2f} "
                                        f"shoulder widths above the elbows (band "
@@ -1642,6 +1685,13 @@ class ArmTracker:
                            LEFT_SHOULDER, LEFT_ELBOW, LEFT_WRIST)
         r_over = _overhead(*_wrist_elevation(rs_ok, rs, RIGHT_WRIST),
                            RIGHT_SHOULDER, RIGHT_ELBOW, RIGHT_WRIST)
+        need = self.c.other_hand_memory_frames
+        if need > 0 and now is not None:
+            self._over_hist.append((now, l_over, r_over))
+            while now - self._over_hist[0][0] > self.c.other_hand_memory_s:
+                self._over_hist.popleft()
+            l_over = l_over or sum(h[1] for h in self._over_hist) >= need
+            r_over = r_over or sum(h[2] for h in self._over_hist) >= need
         r_raised = r_raised and not l_over
         l_raised = l_raised and not r_over
 

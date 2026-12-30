@@ -563,7 +563,13 @@ def test_the_span_ceiling_admits_a_seated_fold():
 # wrist gap, which the 0.50 limit rejected every time.
 
 def test_a_wide_stacked_fold_is_accepted():
-    assert _state(_pose(wrist_gap=SHOULDER_W * 0.65)) is ArmState.FOLDED_ARMS
+    # knee_rise=0: seated, knees level with the hips. Standing, hands this
+    # far apart have not overlapped — see folded_hands_gap_max.
+    assert _state(_pose(wrist_gap=SHOULDER_W * 0.65, knee_rise=0.0)) is ArmState.FOLDED_ARMS
+
+
+def test_the_same_gap_standing_is_not_a_fold():
+    assert _state(_pose(wrist_gap=SHOULDER_W * 0.65)) is not ArmState.FOLDED_ARMS
 
 
 def test_the_pair_of_hands_must_still_be_centred():

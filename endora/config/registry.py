@@ -189,6 +189,11 @@ REGISTRY: list[SettingField] = [
     SettingField("other_arm_overhead_visibility", float, 0.60,
                   "Confidence the other arm's keypoints need before other_arm_overhead_max "
                   "or other_hand_rise_max applies", group="Pose"),
+    SettingField("other_hand_memory_frames", int, 4,
+                  "Also refuse a one-arm raise if the other hand was up in this many frames "
+                  "of the last other_hand_memory_s (0 = off)", group="Pose"),
+    SettingField("other_hand_memory_s", float, 0.8,
+                  "How far back other_hand_memory_frames looks, in seconds", group="Pose"),
     SettingField("other_hand_rise_max", float, 0.60,
                   "A one-arm raise also does not count while the other wrist is this many "
                   "shoulder widths above its shoulder — hands up in a wide V (0 = off)",
@@ -382,6 +387,17 @@ REGISTRY: list[SettingField] = [
     SettingField("folded_extension_max", float, 0.85,
                   "FOLDED_ARMS: maximum arm straightness — folded arms are bent arms",
                   group="Gesture"),
+    SettingField("folded_hands_gap_max", float, 0.50,
+                  "FOLDED_ARMS, standing: how far short of passing each other the hands may "
+                  "stop, in shoulder widths — folded forearms overlap (0 = off)",
+                  group="Gesture"),
+    SettingField("folded_hands_gap_max_seated", float, 0.0,
+                  "The same limit when seated. Off: 0.50 stops more false Jeannies but "
+                  "also some real seated ones (0 = off)",
+                  group="Gesture"),
+    SettingField("folded_standing_knee_drop", float, 0.80,
+                  "Knees this many shoulder widths below the hips count as standing, for "
+                  "folded_hands_gap_max", group="Gesture"),
     SettingField("folded_wrist_above_elbow_min", float, -0.03,
                   "FOLDED_ARMS: lowest the wrists may sit relative to the elbows, in "
                   "shoulder widths (negative = below) — rejects hands low on a laptop",
@@ -614,6 +630,8 @@ GESTURE_CRITICAL: list[str] = [
     "folded_wrist_proximity", "folded_midline_max",
     "folded_chest_depth", "folded_extension_max",
     "folded_wrist_above_elbow_min", "folded_wrist_above_elbow_max",
+    "folded_hands_gap_max", "folded_hands_gap_max_seated",
+    "folded_standing_knee_drop", "other_hand_memory_frames", "other_hand_memory_s",
     "folded_resolution_min", "sustain_gap_s",
     "sustain_credit_ticks",
     "folded_lean_max_deg", "folded_knees_veto", "folded_knee_above_hip_max",

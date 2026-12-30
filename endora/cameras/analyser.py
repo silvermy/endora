@@ -1064,6 +1064,8 @@ class CameraAnalyser(threading.Thread):
             other_arm_overhead_visibility=float(
                 getattr(s, 'other_arm_overhead_visibility', 0.60)),
             other_hand_rise_max=float(getattr(s, 'other_hand_rise_max', 0.60)),
+            other_hand_memory_frames=int(getattr(s, 'other_hand_memory_frames', 4)),
+            other_hand_memory_s=float(getattr(s, 'other_hand_memory_s', 0.8)),
             pose_visibility_min=float(getattr(s, 'pose_visibility_min', 0.45)),
             keypoint_visibility_min=float(getattr(s, 'keypoint_visibility_min', 0.30)),
             leg_raise_margin=float(getattr(s, 'leg_raise_margin', 0.05)),
@@ -1079,6 +1081,11 @@ class CameraAnalyser(threading.Thread):
             folded_resolution_min=float(getattr(s, 'folded_resolution_min', 1.60)),
             folded_visibility_min=float(getattr(s, 'folded_visibility_min', 0.50)),
             folded_extension_max=float(getattr(s, 'folded_extension_max', 0.85)),
+            folded_hands_gap_max=float(getattr(s, 'folded_hands_gap_max', 0.50)),
+            folded_hands_gap_max_seated=float(
+                getattr(s, 'folded_hands_gap_max_seated', 0.0)),
+            folded_standing_knee_drop=float(
+                getattr(s, 'folded_standing_knee_drop', 0.80)),
             folded_wrist_above_elbow_min=float(
                 getattr(s, 'folded_wrist_above_elbow_min', -0.03)),
             folded_wrist_above_elbow_max=float(

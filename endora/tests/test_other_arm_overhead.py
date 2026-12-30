@@ -130,3 +130,15 @@ def test_the_first_hand_height_let_these_through(name):
     # Documents why 0.85 was lowered — and why to 0.60, not 0.75.
     assert Gesture.SNAP in _replay(name, other_hand_rise_max=0.85)
     assert Gesture.SNAP in _replay(name, other_hand_rise_max=0.75)
+
+
+# 2026-12-22 13:33: a seated stretch, both arms spread wide. On two of the last
+# three frames the model put the right hand down, and the snap fired on those.
+
+def test_a_hand_misplaced_for_a_frame_let_a_stretch_through():
+    assert Gesture.SNAP in _replay("arms_spread_hand_flickers",
+                                   other_hand_memory_frames=0)
+
+
+def test_the_other_hand_is_remembered_across_a_flicker():
+    assert Gesture.SNAP not in _replay("arms_spread_hand_flickers")

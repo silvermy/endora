@@ -156,6 +156,8 @@ class Settings:
     other_arm_overhead_max: float = 0.90
     other_arm_overhead_visibility: float = 0.60
     other_hand_rise_max: float = 0.60
+    other_hand_memory_frames: int = 4
+    other_hand_memory_s: float = 0.8
     # Deprecated — superseded by the settings above. Kept so existing
     # settings files keep loading; no code reads them.
     arm_above_head_tolerance: float = 0.15
@@ -334,6 +336,9 @@ class Settings:
     folded_resolution_min: float = 1.60
     folded_visibility_min: float = 0.50
     folded_extension_max: float = 0.85
+    folded_hands_gap_max: float = 0.50
+    folded_hands_gap_max_seated: float = 0.0
+    folded_standing_knee_drop: float = 0.80
     folded_wrist_above_elbow_min: float = -0.03
     folded_wrist_above_elbow_max: float = 0.40
     folded_arm_span_max: float = 2.00
