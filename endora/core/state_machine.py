@@ -555,6 +555,8 @@ class GestureStateMachine:
         self._sustain.entered_at.clear()
         self._sustain.last_seen.clear()
         self._sustain.held_s.clear()
+        # The nod came: arms still folded from here on are not waiting for one.
+        self._sustain.nod_wait_logged = False
         self._pose_latch[state] = now
         return self._fire(gesture, now)
 

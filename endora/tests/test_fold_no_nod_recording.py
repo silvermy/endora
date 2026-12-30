@@ -90,3 +90,41 @@ def test_a_flickering_fold_saves_at_most_one_per_gap():
         t += 2.0
     _run(a, e, frames)
     assert a._recorder.save.call_count == 1
+
+
+def _tick_through(frames):
+    """Drive the real state machine and the recorder together, as the
+    analyser does; returns the mocked analyser and what fired."""
+    a, e = _setup(waiting=False)
+    fired = []
+    for t, reading in frames:
+        g = e.state_machine.tick(reading, t)
+        if g is not None:
+            fired.append(g)
+        a._record_fold_without_nod(e, 0, reading, g, t)
+    return a, fired
+
+
+NODDED = ArmReading(state=ArmState.FOLDED_ARMS, nodded=True, nod_dip=0.22)
+AFTER = ArmReading(state=ArmState.FOLDED_ARMS, nod_dip=0.22)
+
+
+def _span(t0, t1, reading):
+    return [(round(t0 + i * 0.1, 1), reading) for i in range(round((t1 - t0) / 0.1))]
+
+
+def test_arms_still_folded_after_it_fired_are_not_a_failed_attempt():
+    """2026-12-30 10:31: a Jeannie fired, and three seconds later the end of
+    the same fold was saved as "ended without a nod: largest dip 0.22"."""
+    a, fired = _tick_through(_span(0, 1, FOLDED) + _span(1, 3, NODDED)
+                             + _span(3, 5, AFTER) + _span(5, 8, DOWN))
+    assert fired == [Gesture.FOLDED_ARMS]
+    a._recorder.save.assert_not_called()
+
+
+def test_the_next_fold_without_a_nod_is_still_saved():
+    a, fired = _tick_through(_span(0, 1, FOLDED) + _span(1, 3, NODDED)
+                             + _span(3, 8, DOWN) + _span(8, 10, FOLDED)
+                             + _span(10, 13, DOWN))
+    assert fired == [Gesture.FOLDED_ARMS]
+    a._recorder.save.assert_called_once()
