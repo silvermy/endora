@@ -1057,8 +1057,10 @@ class CameraAnalyser(threading.Thread):
         # The detector threshold at the last run, for _report_dropout.
         self._dropout_threshold: float = 0.0
         # How well people are seen, hour by hour — see cameras/quality.py.
+        from cameras.lost_look import LostLook
         from cameras.quality import HourlyQuality
         self._quality = HourlyQuality(label=self.label)
+        self._lost_look = LostLook(label=self.label)
         # Last known person boxes, in motion-thumbnail coordinates.
         self._motion_regions: list[tuple] = []
 
@@ -1331,6 +1333,17 @@ class CameraAnalyser(threading.Thread):
                 conf = (float(boxes[i][4]) if boxes is not None
                         and i < len(boxes) else None)
                 self._quality.add_detection(kps[i], conf)
+
+    def _look_for_lost(self, model, frame, kps, boxes, now: float) -> None:
+        """Trial only: writes down what a zoomed-in look sees while a confirmed
+        person is missing. Changes nothing here — see cameras/lost_look.py."""
+        if kps is None or boxes is None:
+            kps, boxes = (), ()
+        at = {_person_centroid(k): b for k, b in zip(kps, boxes)}
+        seen = {pid: at[e.centroid] for pid, e in self._persons.items()
+                if e.confirmed_human and e.last_seen_run == self._yolo_runs
+                and e.centroid in at}
+        self._lost_look.step(model, frame, seen, boxes, now)
 
     def _note_dropouts(self, weak, threshold: float, frame_w: int,
                        frame_h: int, now: float,
@@ -1654,6 +1667,8 @@ class CameraAnalyser(threading.Thread):
                                     float(model.conf), pw, ph, now,
                                     rejected=_rejected)
                 self._prune_persons(now)
+                self._look_for_lost(model, proc_frame, _cached_kps,
+                                    _cached_boxes, now)
 
                 # Feed the recorder one buffer per tracked person.
                 #
