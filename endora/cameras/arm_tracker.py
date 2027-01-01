@@ -396,7 +396,8 @@ class ArmTrackerConfig:
     # carried across to the opposite side — which is what separates this from
     # CROSS_ARMS. Both wrists stay near the body midline instead of passing
     # it, so the two tests are mutually exclusive by construction as long as
-    # folded_midline_max stays below cross_arms_min_crossing.
+    # folded_wrist_proximity is no more than twice cross_arms_min_crossing:
+    # two wrists each that far past the midline are further apart than that.
     #
     # Loosened 2026-10-03 once the nod became required: these were tuned to
     # keep resting poses out, which is now the nod's job, and they were
@@ -407,7 +408,12 @@ class ArmTrackerConfig:
     # whether the PAIR of hands is centred, not each hand, because stacked
     # forearms put the two wrists on either side of the centre by design.
     folded_wrist_proximity: float = 0.80   # wrist gap, in shoulder widths
-    folded_midline_max: float = 0.35       # the hands' midpoint from midline
+    # The hands' midpoint from the midline. 0.35 until 2027-01-01: sitting
+    # sideways on the couch, which is how the user usually sits, folded arms
+    # measure 0.35-0.65 off centre, so most frames of a nod were thrown away
+    # and a clear 0.34 one counted as 0.197. Replayed over 5,500 recordings,
+    # 0.55 recovers every attempt that 0.70 does.
+    folded_midline_max: float = 0.55
     folded_chest_pad: float = 0.15         # slack above the shoulder line
     # How far below the shoulder line the hands may sit, as a fraction of
     # torso length. "At the chest" has to mean the chest: the first version

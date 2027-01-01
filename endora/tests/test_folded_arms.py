@@ -350,11 +350,11 @@ def test_stays_distinct_from_cross_arms():
     """The two poses must not both match the same body.
 
     FOLDED_ARMS keeps the wrists NEAR the midline; CROSS_ARMS requires each
-    to pass it onto the other side. They are mutually exclusive only while
-    folded_midline_max stays below cross_arms_min_crossing, so pin that.
+    to pass it onto the other side, so a cross spreads them at least twice
+    cross_arms_min_crossing apart. Pin that folded arms allow no more.
     """
     c = ArmTrackerConfig()
-    assert c.folded_midline_max < c.cross_arms_min_crossing
+    assert c.folded_wrist_proximity <= 2 * c.cross_arms_min_crossing
 
     # A genuinely crossed pose: each wrist well past the midline.
     crossed = _pose()
@@ -567,7 +567,7 @@ def test_the_same_gap_standing_is_not_a_fold():
 def test_the_pair_of_hands_must_still_be_centred():
     """Both hands off to one side is not a fold at the chest."""
     assert _state(_pose(wrist_gap=SHOULDER_W * 0.30,
-                        midline_shift=SHOULDER_W * 0.50)) is not ArmState.FOLDED_ARMS
+                        midline_shift=SHOULDER_W * 0.70)) is not ArmState.FOLDED_ARMS
 
 
 def test_hands_far_apart_are_still_not_folded():
@@ -582,3 +582,29 @@ def test_span_scales_with_the_body_not_the_frame():
                    wrist_dy=30.0 * scale, shoulder_w=SHOULDER_W * scale,
                    torso=TORSO * scale)
         assert _state(lm) is not ArmState.FOLDED_ARMS, f"scale {scale}"
+
+
+# ── sitting sideways to the camera ────────────────────────────────────────────
+# 2027-01-01: a clear nod of 0.34 never fired, and the person had to fold and
+# nod again 7.6 s later. Turned sideways on the couch, folded hands measure off
+# centre, so at the old limit of 0.35 most frames of the nod were thrown away.
+
+def test_a_nod_sitting_sideways_fires_the_first_time():
+    from pathlib import Path
+    import numpy as np
+    from core.state_machine import Gesture, GestureStateMachine, StateMachineConfig
+    from tests.test_captured import _YOLOLandmarks
+    z = np.load(Path(__file__).parent / "jeannie_real" / "sideways_2701.npz",
+                allow_pickle=True)
+    w, h = int(z["frame_w"]), int(z["frame_h"])
+
+    def fires(**cfg):
+        tr = ArmTracker(ArmTrackerConfig(**cfg))
+        sm = GestureStateMachine(StateMachineConfig())
+        return [float(t) for k, t in zip(z["keypoints"], z["t_offsets"])
+                if sm.tick(tr.classify(_YOLOLandmarks(k, w, h), w, h, now=float(t)),
+                           float(t)) is Gesture.FOLDED_ARMS]
+
+    assert len(fires(folded_midline_max=0.35)) == 1      # only the second try
+    both = fires()
+    assert len(both) == 2 and both[0] < 8.0
