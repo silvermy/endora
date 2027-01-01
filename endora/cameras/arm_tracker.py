@@ -629,6 +629,14 @@ class ArmTrackerConfig:
     # recorded resting poses or labelled false Jeannies change. 0 disables.
     folded_nod_hold_s: float = 1.5
     folded_nod_hold_chest_slack: float = 0.15
+    # A nod this deep may bottom out on frames where the arms did not pass as
+    # folded. Nodding jostles the arm keypoints — an elbow lands on the
+    # shoulder, a hand drifts off centre — and a 0.41 nod on 2027-01-01
+    # counted as 0.199 because both its lowest frames were dropped. The head
+    # must still be up on a folded frame before and after. Everyday movements
+    # that gain a nod this way (lighting a smoke, reading a laptop, kitchen
+    # work) measured 0.27 at most.
+    folded_nod_deep_dip: float = 0.30
     # How long a completed nod keeps the pose eligible to fire.
     folded_nod_recent_s: float = 2.0
     # A Jeannie nod is the HEAD moving while the folded arms stay still. On
@@ -796,7 +804,8 @@ class ArmTracker:
         self._body_reject_run: int = 0
         # Head height above the shoulder line, in shoulder widths, on frames
         # where the arms are folded — see folded_nod_min_dip.
-        self._fold_heads: Deque[Tuple[float, float]] = deque()
+        # Each: (time, head height, nose, hands, arms passed as folded).
+        self._fold_heads: Deque[tuple] = deque()
         self._fold_best_dip: float = 0.0
         self._last_nod_at: Optional[float] = None
         # Every nod decided since the analyser last looked: (kind, ratio, dip)
@@ -968,13 +977,14 @@ class ArmTracker:
         rel = lambda p: ((p[0] - sh_mid[0]) / shoulder_w,
                          (p[1] - sh_mid[1]) / shoulder_w)
         self._fold_heads.append((now, (sh_mid[1] - nose[1]) / shoulder_w,
-                                 rel(nose), rel(hands) if hands else None))
+                                 rel(nose), rel(hands) if hands else None, True))
         while self._fold_heads and now - self._fold_heads[0][0] > win:
             self._fold_heads.popleft()
-        heads = [h for _t, h, _n, _w in self._fold_heads]
-        low = min(range(len(heads)), key=heads.__getitem__)
-        if 0 < low < len(heads) - 1:
-            dip = min(max(heads[:low]), max(heads[low + 1:])) - heads[low]
+        dip = self._dip([s for s in self._fold_heads if s[4]])
+        deep = self._dip(self._fold_heads)
+        if deep >= self.c.folded_nod_deep_dip:
+            dip = max(dip, deep)
+        if dip > 0.0:
             self._fold_best_dip = max(self._fold_best_dip, dip)
             if dip >= self.c.folded_nod_min_dip:
                 ratio = self._nod_arms_ratio()
@@ -993,12 +1003,60 @@ class ArmTracker:
                   and now - self._last_nod_at <= self.c.folded_nod_recent_s)
         return nodded, self._fold_best_dip
 
+    @staticmethod
+    def _dip(samples) -> float:
+        """How far the head went down and came back: the lowest sample against
+        the lower of the highest folded ones on either side of it."""
+        samples = list(samples)
+        if len(samples) < 3:
+            return 0.0
+        low = min(range(len(samples)), key=lambda i: samples[i][1])
+        before = [s[1] for s in samples[:low] if s[4]]
+        after = [s[1] for s in samples[low + 1:] if s[4]]
+        if not before or not after:
+            return 0.0
+        return min(max(before), max(after)) - samples[low][1]
+
+    def _note_head_between_folds(self, raw: Optional[ArmReading],
+                                 landmarks: Optional[_Landmarks], frame_w: int,
+                                 frame_h: int, now: float) -> None:
+        """Record the head on a frame that just missed being folded, for the
+        bottom of a deep nod — see folded_nod_deep_dip. Only within
+        folded_nod_hold_s of a folded frame, with both hands still close
+        together in front of the chest."""
+        if (raw is None or raw.state != ArmState.DOWN or not self._fold_heads
+                or self._fold_strict_at is None
+                or now - self._fold_strict_at > self.c.folded_nod_hold_s
+                or self._reclined_recently(now)):
+            return
+
+        def px(idx: int) -> _Pt:
+            return (landmarks[idx].x * frame_w, landmarks[idx].y * frame_h)
+
+        def seen(floor: float, *idx: int) -> bool:
+            return min(landmarks[i].visibility for i in idx) >= floor
+
+        if not (seen(self.c.folded_visibility_min, NOSE, LEFT_SHOULDER, RIGHT_SHOULDER)
+                and seen(self.c.keypoint_visibility_min, LEFT_WRIST, RIGHT_WRIST)):
+            return
+        ls, rs, lw, rw = (px(LEFT_SHOULDER), px(RIGHT_SHOULDER),
+                          px(LEFT_WRIST), px(RIGHT_WRIST))
+        shoulder_w = _dist(ls, rs)
+        if shoulder_w <= 1e-6 or _dist(lw, rw) > shoulder_w:
+            return
+        sh_y = (ls[1] + rs[1]) / 2.0
+        if (max(lw[1], rw[1]) > sh_y + shoulder_w
+                or min(lw[1], rw[1]) < sh_y - 0.3 * shoulder_w):
+            return
+        self._fold_heads.append(
+            (now, (sh_y - px(NOSE)[1]) / shoulder_w, None, None, False))
+
     def _nod_arms_ratio(self) -> Optional[float]:
         """How far the hands moved relative to the head over the samples in
         the nod window: each one's largest distance from its own median
         position, both measured relative to the shoulders. None if the hands
         were not recorded or the head did not move at all."""
-        rows = [(n, w) for _t, _h, n, w in self._fold_heads if w is not None]
+        rows = [(n, w) for _t, _h, n, w, _f in self._fold_heads if w is not None]
         if len(rows) < 2:
             return None
         def travel(pts):
@@ -1070,6 +1128,7 @@ class ArmTracker:
         raw = self._classify_raw(landmarks, frame_w, frame_h, now)
         raw_state = raw.state if raw is not None else ArmState.DOWN
         self._note_raised(raw, now)
+        self._note_head_between_folds(raw, landmarks, frame_w, frame_h, now)
 
         if self._stable_reading is None:
             if raw_state == ArmState.DOWN:

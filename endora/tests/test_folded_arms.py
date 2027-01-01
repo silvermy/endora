@@ -622,7 +622,8 @@ def test_the_bottom_of_a_sideways_nod_is_seen():
 
     def deepest(**cfg):
         # A nod is consumed once it is deep enough, so ask for an impossible one.
-        tr = ArmTracker(ArmTrackerConfig(folded_nod_min_dip=99.0, **cfg))
+        tr = ArmTracker(ArmTrackerConfig(folded_nod_min_dip=99.0,
+                                         folded_nod_deep_dip=99.0, **cfg))
         rs = [tr.classify(_YOLOLandmarks(k, w, h), w, h, now=float(t))
               for k, t in zip(z["keypoints"], z["t_offsets"])]
         return max(r.nod_dip for r in rs if r is not None)

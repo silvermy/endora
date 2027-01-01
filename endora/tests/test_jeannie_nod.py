@@ -443,3 +443,32 @@ def test_a_seated_jeannie_with_wide_hands_still_fires(name):
     assert _replay_resting(name, folder=REAL)
     assert _replay_resting(name, folder=REAL,
                            tracker_cfg={"folded_hands_gap_max_seated": 0.50}) == []
+
+
+# ── the bottom of a deep nod ─────────────────────────────────────────────────
+# 2027-01-01: a 0.41 nod counted as 0.199. Nodding jostles the arm keypoints,
+# so its two lowest frames did not pass as folded and the head went unread.
+# A deep nod may now bottom out on such frames; a shallow one may not, or
+# lighting a smoke and glancing at a laptop become Jeannies.
+
+def _replay(path, **cfg):
+    z = np.load(path, allow_pickle=True)
+    w, h = int(z["frame_w"]), int(z["frame_h"])
+    tr = ArmTracker(ArmTrackerConfig(**cfg))
+    sm = GestureStateMachine(StateMachineConfig())
+    return [float(t) for k, t in zip(z["keypoints"], z["t_offsets"])
+            if sm.tick(tr.classify(_YOLOLandmarks(k, w, h), w, h, now=float(t)),
+                       float(t)) is Gesture.FOLDED_ARMS]
+
+
+def test_a_deep_nod_whose_lowest_frames_lost_the_arms_fires():
+    path = REAL / "deep_between_folds.npz"
+    assert _replay(path, folded_nod_deep_dip=9.0) == []      # the old rule
+    assert len(_replay(path)) == 1
+
+
+@pytest.mark.parametrize("name", ["lighting_up", "laptop_glance"])
+def test_a_shallow_dip_between_folds_does_not_fire(name):
+    path = REST / f"{name}.npz"
+    assert _replay(path) == []
+    assert _replay(path, folded_nod_deep_dip=0.20), "proves nothing"
