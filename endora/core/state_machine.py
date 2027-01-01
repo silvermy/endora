@@ -127,6 +127,12 @@ class StateMachineConfig:
     # genuine snap recorded here sits between 0.89 and 1.85. An arm does not
     # sweep faster than this; a detector glitch does.
     flourish_max_rate: float = 4.00
+    # …unless the arm then stays up this long. At ten samples a second a quick
+    # raise can go from down to up between two of them, and read 21/s. Of 96
+    # raises refused as too fast from August to December 2026, 60 were followed
+    # by a snap within 8 s — someone having to repeat themselves. A glitch
+    # drops straight back: the recorded ones read as up for 0.14 s at most.
+    flourish_fast_hold_s: float = 0.15
     # …and the climb must have been PROGRESSIVE: the arm actually observed
     # passing through the elevations in between, not jumping between two
     # extremes. ArmReading.sweep_progressive has always carried this, and
@@ -176,6 +182,15 @@ class StateMachineConfig:
     enable_t_pose: bool = True
     enable_raise_both: bool = True
     enable_folded_arms: bool = True
+
+
+def sweep_speed_ok(reading: ArmReading, rate_min: float, rate_max: float,
+                   fast_hold_s: float) -> bool:
+    """Was the arm moving as an arm does? Above rate_max only if it then
+    stayed up; see StateMachineConfig.flourish_fast_hold_s."""
+    if reading.sweep_rate > rate_max:
+        return reading.up_for_s >= fast_hold_s - 1e-6
+    return reading.sweep_rate >= rate_min
 
 
 # ── Internal per-arm-raise state ──────────────────────────────────────────────
@@ -396,8 +411,9 @@ class GestureStateMachine:
         # raise_elevation_min. What is left to ask is whether it swept there
         # fast, which is the gesture itself.
         if (reading.sweep_climb >= self.c.flourish_min_climb
-                and self.c.flourish_min_rate <= reading.sweep_rate
-                    <= self.c.flourish_max_rate
+                and sweep_speed_ok(reading, self.c.flourish_min_rate,
+                                   self.c.flourish_max_rate,
+                                   self.c.flourish_fast_hold_s)
                 and (reading.sweep_progressive
                      or not self.c.flourish_require_progressive)):
             r.flourish_seen = True
@@ -412,8 +428,13 @@ class GestureStateMachine:
         if r.flourish_seen and not r.snap_fired:
             return self._fire_snap(now)
 
-        # Near-miss: the arm is up but did not sweep — log for tuning.
-        if not r.snap_fired and r.up_frames > 1 and not r.no_sweep_logged:
+        # Near-miss: the arm is up but did not sweep — log for tuning. Not
+        # while a fast raise may still qualify by staying up.
+        undecided = (reading.sweep_climb >= self.c.flourish_min_climb
+                     and reading.sweep_rate > self.c.flourish_max_rate
+                     and 0.0 < reading.up_for_s < self.c.flourish_fast_hold_s)
+        if (not r.snap_fired and r.up_frames > 1 and not r.no_sweep_logged
+                and not undecided):
             r.no_sweep_logged = True
             self._near_miss(
                 "SNAP",
@@ -422,7 +443,8 @@ class GestureStateMachine:
                 f"(need {self.c.flourish_min_climb:.2f}), "
                 f"rate={reading.sweep_rate:.2f}/s "
                 f"(need {self.c.flourish_min_rate:.2f}"
-                f"-{self.c.flourish_max_rate:.2f}), "
+                f"-{self.c.flourish_max_rate:.2f}, or faster and then up for "
+                f"{self.c.flourish_fast_hold_s:.2f}s), "
                 f"progressive={reading.sweep_progressive}",
                 reading)
 

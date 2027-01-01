@@ -119,6 +119,11 @@ class ArmReading:
     # between a good and a garbage position is bimodal and is not, which is
     # what stops noise from being mistaken for a fast gesture.
     sweep_progressive: bool = False
+    # How long the arm has read as raised without a contradicting frame, and 0
+    # when this frame does not show it raised: SINGLE_UP is also reported
+    # through state_release_s of frames that say otherwise. Tells a fast raise
+    # from a keypoint that jumped; see StateMachineConfig.flourish_fast_hold_s.
+    up_for_s: float = 0.0
     # For FOLDED_ARMS only. Jeannie is folded arms AND a nod: nodded says a
     # nod — the head dipping towards the shoulders and coming back up — was
     # completed while the arms were folded, within folded_nod_recent_s.
@@ -169,6 +174,9 @@ _ELBOW_MIN_SEGMENT_FRAC = 0.20
 # long enough that the frame which first shows the raise cannot confirm it on
 # its own, short enough that any second frame can. See _confirm_needed.
 _FAST_CONFIRM_S = 0.001
+
+# An arm not seen raised for this long starts a new raise, for up_for_s.
+_UP_RUN_GAP_S = 0.5
 
 
 def _hand_snap_roll(hand_lm: np.ndarray) -> float:
@@ -764,6 +772,10 @@ class ArmTracker:
         self._pending_state: Optional[ArmState] = None
         self._pending_since: float = 0.0
         self._pending_last: float = 0.0
+        # When the current unbroken run of raised frames began and was last
+        # seen — see ArmReading.up_for_s.
+        self._up_since: Optional[float] = None
+        self._up_last: float = 0.0
         # Last frame that passed every fold test — see _fold_holds_through_nod.
         self._fold_strict_at: Optional[float] = None
         # (time, left hand up, right hand up) — see other_hand_memory_frames.
@@ -1023,7 +1035,23 @@ class ArmTracker:
             return self._stable_reading
         if result is not None and result.state == ArmState.SINGLE_UP and hand_lm is not None:
             result = dataclasses.replace(result, snap_roll=_hand_snap_roll(hand_lm))
+        if result is not None and result.state == ArmState.SINGLE_UP:
+            seen_now = self._up_since is not None and self._up_last == now
+            result = dataclasses.replace(
+                result, up_for_s=now - self._up_since if seen_now else 0.0)
         return result
+
+    def _note_raised(self, raw: Optional[ArmReading], now: float) -> None:
+        """Keep the run of raised frames that up_for_s reports. A frame with no
+        usable body neither extends nor breaks it."""
+        if raw is None:
+            return
+        if raw.state != ArmState.SINGLE_UP:
+            self._up_since = None
+            return
+        if self._up_since is None or now - self._up_last > _UP_RUN_GAP_S:
+            self._up_since = now
+        self._up_last = now
 
     def _hyst_classify(self, landmarks: Optional[_Landmarks],
                        frame_w: int, frame_h: int, now: float) -> Optional[ArmReading]:
@@ -1033,6 +1061,7 @@ class ArmTracker:
         """
         raw = self._classify_raw(landmarks, frame_w, frame_h, now)
         raw_state = raw.state if raw is not None else ArmState.DOWN
+        self._note_raised(raw, now)
 
         if self._stable_reading is None:
             if raw_state == ArmState.DOWN:

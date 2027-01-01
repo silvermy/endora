@@ -34,7 +34,7 @@ from cameras.arm_tracker import (
 from cameras.frame_capture import FrameCapture
 from cameras.recorder import _extract_person_crop
 from core.state_machine import (
-    Gesture, GestureStateMachine, StateMachineConfig,
+    Gesture, GestureStateMachine, StateMachineConfig, sweep_speed_ok,
 )
 
 log = logging.getLogger(__name__)
@@ -966,7 +966,8 @@ class _StageTimer:
 
 
 def _sweep_meets_flourish(reading, climb_min: float, rate_min: float,
-                          rate_max: float = 4.00) -> bool:
+                          rate_max: float = 4.00,
+                          fast_hold_s: float = 0.15) -> bool:
     """Does this reading show a sweep worth chiming for?
 
     Requires BOTH terms of the gesture gate, and that the arm actually
@@ -987,7 +988,7 @@ def _sweep_meets_flourish(reading, climb_min: float, rate_min: float,
     if getattr(reading, 'state', None) is not ArmState.SINGLE_UP:
         return False
     return (float(getattr(reading, 'sweep_climb', 0.0)) >= climb_min
-            and rate_min <= float(getattr(reading, 'sweep_rate', 0.0)) <= rate_max)
+            and sweep_speed_ok(reading, rate_min, rate_max, fast_hold_s))
 
 
 class CameraAnalyser(threading.Thread):
@@ -1802,7 +1803,8 @@ class CameraAnalyser(threading.Thread):
                         reading,
                         entry.state_machine.c.flourish_min_climb,
                         entry.state_machine.c.flourish_min_rate,
-                        entry.state_machine.c.flourish_max_rate)
+                        entry.state_machine.c.flourish_max_rate,
+                        entry.state_machine.c.flourish_fast_hold_s)
                     if self._chime is not None:
                         if (_sweeping and not entry.chimed_this_sweep
                                 and entry.confirmed_human):
