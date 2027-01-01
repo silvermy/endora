@@ -411,9 +411,11 @@ class ArmTrackerConfig:
     # The hands' midpoint from the midline. 0.35 until 2027-01-01: sitting
     # sideways on the couch, which is how the user usually sits, folded arms
     # measure 0.35-0.65 off centre, so most frames of a nod were thrown away
-    # and a clear 0.34 one counted as 0.197. Replayed over 5,500 recordings,
-    # 0.55 recovers every attempt that 0.70 does.
-    folded_midline_max: float = 0.55
+    # and a clear 0.34 one counted as 0.197. At 0.55 the next one fired, but
+    # the shoulders move in a nod and its lowest frames still fell outside: a
+    # 0.39 dip counted as 0.22. 0.65 sees all of it; 0.70 leaves some room.
+    # Replayed over 5,500 recordings, nothing new fires even at 1.0.
+    folded_midline_max: float = 0.70
     folded_chest_pad: float = 0.15         # slack above the shoulder line
     # How far below the shoulder line the hands may sit, as a fraction of
     # torso length. "At the chest" has to mean the chest: the first version

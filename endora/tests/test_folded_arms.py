@@ -567,7 +567,7 @@ def test_the_same_gap_standing_is_not_a_fold():
 def test_the_pair_of_hands_must_still_be_centred():
     """Both hands off to one side is not a fold at the chest."""
     assert _state(_pose(wrist_gap=SHOULDER_W * 0.30,
-                        midline_shift=SHOULDER_W * 0.70)) is not ArmState.FOLDED_ARMS
+                        midline_shift=SHOULDER_W * 0.85)) is not ArmState.FOLDED_ARMS
 
 
 def test_hands_far_apart_are_still_not_folded():
@@ -608,3 +608,24 @@ def test_a_nod_sitting_sideways_fires_the_first_time():
     assert len(fires(folded_midline_max=0.35)) == 1      # only the second try
     both = fires()
     assert len(both) == 2 and both[0] < 8.0
+
+
+def test_the_bottom_of_a_sideways_nod_is_seen():
+    """The shoulders move in a nod, putting the hands further off centre just
+    as the head is lowest. At 0.55 this 0.39 dip counted as 0.22."""
+    from pathlib import Path
+    import numpy as np
+    from tests.test_captured import _YOLOLandmarks
+    z = np.load(Path(__file__).parent / "jeannie_real" / "sideways_2701_b.npz",
+                allow_pickle=True)
+    w, h = int(z["frame_w"]), int(z["frame_h"])
+
+    def deepest(**cfg):
+        # A nod is consumed once it is deep enough, so ask for an impossible one.
+        tr = ArmTracker(ArmTrackerConfig(folded_nod_min_dip=99.0, **cfg))
+        rs = [tr.classify(_YOLOLandmarks(k, w, h), w, h, now=float(t))
+              for k, t in zip(z["keypoints"], z["t_offsets"])]
+        return max(r.nod_dip for r in rs if r is not None)
+
+    assert deepest(folded_midline_max=0.55) < 0.25
+    assert deepest() > 0.35
