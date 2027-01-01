@@ -58,6 +58,12 @@ def _log_effective_gesture_settings(log, settings) -> None:
     if overridden:
         log.info("  * = not the shipped default. To clear file-based "
                  "overrides use the debug page's Reset button.")
+    # Or a tuned value left in a file from when it was a setting would look
+    # as if it still applied.
+    ignored = getattr(settings, "_ignored", [])
+    if ignored:
+        log.info("Ignoring %d names in the settings files that are not "
+                 "settings (any more): %s", len(ignored), ", ".join(ignored))
 
 
 def main():

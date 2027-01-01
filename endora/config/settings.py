@@ -229,13 +229,6 @@ class Settings:
         # dataclass can no longer be silently dropped during coercion.
         hints = {k: f.type for k, f in REGISTRY_BY_KEY.items()}
 
-        # Say so, or a tuned value left in a file from when it was a setting
-        # would look as if it still applied.
-        ignored = sorted(k for k in data if k not in hints)
-        if ignored:
-            log.info("Ignoring %d names in the settings files that are not "
-                     "settings (any more): %s", len(ignored), ", ".join(ignored))
-
         coerced: dict = {}
         for k, v in data.items():
             if k not in hints:
@@ -256,6 +249,9 @@ class Settings:
         # Keys that were present in a file but never made it into the
         # dataclass (unknown or uncoercible) must not claim a source.
         instance._sources = {k: v for k, v in sources.items() if k in coerced}
+        # Names that are not settings (any more). main.py reports them: this
+        # runs before logging is configured, so a log line here is lost.
+        instance._ignored = sorted(k for k in data if k not in hints)
 
         for var, field, cast in [
             ("RTSP_URL_A",  "rtsp_url_a",  str),
