@@ -18,10 +18,10 @@ All gestures are detected from body pose alone — no hand detection required. T
 |---|---|
 | `endora-snap` | Raise one arm straight up — fires quickly |
 | `endora-hold` | Raise one arm and keep it up for `hold_duration_s` (default 1.5s) |
-| `endora-double-snap` | Raise one arm, lower it, raise again within `double_snap_window_s` (default 3s) |
-| `endora-raise-both` | Raise both arms straight up and hold for `sustain_s` (default 0.5s) |
-| `endora-t-pose` | Extend both arms horizontally to the sides, hold for `sustain_s` |
-| `endora-cross-arms` | Cross arms in front of chest (each wrist near opposite shoulder), hold for `sustain_s` |
+| `endora-double-snap` | Raise one arm, lower it, raise again within 3 s |
+| `endora-raise-both` | Raise both arms straight up and hold for 0.5 s |
+| `endora-t-pose` | Extend both arms horizontally to the sides, hold for 0.5 s |
+| `endora-cross-arms` | Cross arms in front of chest (each wrist near opposite shoulder), hold for 0.5 s |
 
 **Priority:** SNAP fires with a small delay to let competing gestures (RAISE_BOTH, T_POSE, CROSS_ARMS) supersede it — if you raise one arm straight up and hold, SNAP fires first, then HOLD fires. If you raise both, RAISE_BOTH fires instead.
 
@@ -182,24 +182,30 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 
 ## Tuning reference
 
+> Names marked † are not options. They were fitted together to recorded
+> gestures and are fixed in code: the defaults of `ArmTrackerConfig`
+> (`cameras/arm_tracker.py`) and `StateMachineConfig` (`core/state_machine.py`),
+> or a constant at the top of `cameras/analyser.py`. Change one only with
+> recordings to replay it against.
+
 | Problem | Fix |
 |---|---|
-| No skeleton / tracking furniture | Raise `pose_visibility_min` toward `0.5`; centre yourself with `dewarp_pan` |
+| No skeleton / tracking furniture | Raise `pose_visibility_min`† toward `0.5`; centre yourself with `dewarp_pan` |
 | Arm raise not detected | Lower `raise_elevation_min` toward `0.75` — but a hand behind the head while reclining measures 0.70-0.83 |
 | Arm raise triggers too easily | Raise `raise_elevation_min` toward `0.90` |
-| SNAP not firing | Lower `flourish_min_climb` / `flourish_min_rate`; watch `sweep` in debug |
+| SNAP not firing | Lower `flourish_min_climb`† / `flourish_min_rate`†; watch `sweep` in debug |
 | HOLD fires too soon / too late | Adjust `hold_duration_s` |
-| T-pose fires when raising both arms | Raise `sustain_s` toward `1.0` |
+| T-pose fires when raising both arms | Raise `sustain_s`† toward `1.0` |
 | Cross-arms not detecting | Wrists need to be quite close to opposite shoulders; pose must be clean |
 | High CPU | Switch to `yolo_pose_model: yolo11n-pose.onnx` (nano, ~25 ms/frame); lower `yolo_imgsz` toward `320` |
 | Pose drops on unusual poses / distant people | Raise `yolo_imgsz` toward `640` (or try `480` as a middle ground), or switch `yolo_pose_model` to `yolo11s-pose.onnx` (small, more accurate) |
 | `yolo_imgsz` change has no effect | Only `320`/`480`/`640` are bundled — any other value silently falls back to `640` on a Pi (no runtime ONNX export on aarch64) |
-| SNAP fires with nobody in frame (framed pictures, mirrors, TV) | Raise `bg_subtract_min_foreground` toward `0.20`; check `/captures` on the debug page to confirm the ghost source |
-| Real gesture rejected as a "ghost" | Lower `bg_subtract_min_foreground` toward `0.05`, or disable `bg_subtract_enable` |
-| SNAP fires from resting a hand near your own face (glasses, phone, scratching) | Raise `arm_extension_min` toward `0.85` — a hand at the face bends the elbow, so it fails on straightness |
-| Genuine raise near your head gets rejected | Lower `arm_extension_min` toward `0.75` |
-| SNAP fires from resting a hand on or behind your head (reclining, easy chair) | Raise `head_rest_rise_max` toward `1.05` — the wrist of a hand on the head rises about one shoulder-width above the shoulder, a real raise more |
-| Genuine raise with a bent arm gets rejected | Lower `head_rest_rise_max` toward `0.85`, or `0` to disable |
+| SNAP fires with nobody in frame (framed pictures, mirrors, TV) | Raise `_WRIST_FOREGROUND_MIN`† toward `0.20`; check `/captures` on the debug page to confirm the ghost source |
+| Real gesture rejected as a "ghost" | Lower `_WRIST_FOREGROUND_MIN`† toward `0.05` |
+| SNAP fires from resting a hand near your own face (glasses, phone, scratching) | Raise `arm_extension_min`† toward `0.85` — a hand at the face bends the elbow, so it fails on straightness |
+| Genuine raise near your head gets rejected | Lower `arm_extension_min`† toward `0.75` |
+| SNAP fires from resting a hand on or behind your head (reclining, easy chair) | Raise `head_rest_rise_max`† toward `1.05` — the wrist of a hand on the head rises about one shoulder-width above the shoulder, a real raise more |
+| Genuine raise with a bent arm gets rejected | Lower `head_rest_rise_max`† toward `0.85`, or `0` to disable |
 
 ---
 
@@ -215,17 +221,8 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 | `ha_event_name` | `gesture_detected` | HA event type fired on gesture |
 | `log_level` | `info` | `debug` / `info` / `warning` / `error` |
 | `raise_elevation_min` | `0.85` | How far above horizontal an arm must point to count as raised (1.0 = straight up). Same value standing, sitting or lying down |
-| `arm_extension_min` | `0.80` | How straight the arm must be (1.0 = fully extended, 0.71 = elbow at 90°) |
-| `pose_visibility_min` | `0.45` | Min landmark visibility to accept a pose (filters furniture) |
-| `head_rest_rise_max` | `0.95` | Reject a raise whose wrist rises less than this many shoulder-widths above its shoulder — a hand resting on or behind your head (`0` = off) |
-| `flourish_min_climb` | `0.60` | How much elevation the sweep must gain |
-| `flourish_min_rate` | `0.80` | How fast the sweep must be (elevation per second) |
-| `hold_duration_s` | `1.5` | Seconds after SNAP that arm must stay up to fire HOLD |
-| `double_snap_window_s` | `3.0` | Seconds within which two snaps count as DOUBLE_SNAP |
-| `sustain_s` | `0.5` | Seconds held for CROSS_ARMS / T_POSE / RAISE_BOTH |
+| `hold_duration_s` | `3.0` | Seconds after SNAP that arm must stay up to fire HOLD |
 | `cooldown_s` | `2.0` | Minimum seconds between any two gestures |
-| `bg_subtract_enable` | `true` | Reject detections whose wrist never moves against the learned background (filters framed pictures/mirrors/TV mis-read as a raised arm) |
-| `bg_subtract_min_foreground` | `0.12` | Min fraction of a wrist's check-patch that must be "moving" pixels to count as live |
 | `frame_crop_bottom` | `0` | % of frame to crop from bottom |
 | `flip_image` | `false` | Rotate frame 180° |
 | `low_light_enhance` | `false` | CLAHE contrast boost |

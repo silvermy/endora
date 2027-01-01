@@ -15,9 +15,14 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
-from core.state_machine import Gesture
+from core.state_machine import Gesture, StateMachineConfig
 
 log = logging.getLogger(__name__)
+
+# Two cameras must report the same gesture within this long of each other.
+_AGREEMENT_WINDOW_S = 1.0
+# The state machine's own gate of the same name, so the two cannot drift apart.
+_CROSS_GESTURE_COOLDOWN_S = StateMachineConfig.cross_gesture_cooldown_s
 
 
 class GestureFusion:
@@ -64,7 +69,7 @@ class GestureFusion:
             # spurious CROSS_ARMS swallowed a real SNAP for two seconds,
             # after the chime had already played, which reads as "the sound
             # fired but nothing happened".
-            cross_cd = float(getattr(self.s, 'cross_gesture_cooldown_s', 0.5))
+            cross_cd = _CROSS_GESTURE_COOLDOWN_S
             global_elapsed = now - self._last_emitted_any
             if global_elapsed < cross_cd:
                 reason = (f"cross-gesture cooldown, {cross_cd - global_elapsed:.1f}s "
@@ -84,7 +89,7 @@ class GestureFusion:
                     self.on_suppressed(gesture.name, reason)
                 return
 
-            window = self.s.fusion_agreement_window_s
+            window = _AGREEMENT_WINDOW_S
             self._pending[gesture] = [
                 (ts, conf, src)
                 for ts, conf, src in self._pending[gesture]

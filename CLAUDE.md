@@ -17,7 +17,8 @@
 
 - `endora/core/` — state machine, fusion, feedback logger
 - `endora/cameras/` — YOLO pose model, arm tracker, analyser
-- `endora/config/settings.py` — all tunable thresholds
+- `endora/config/settings.py` — what a user can change (camera view, gesture on/off, a few limits)
+- Detection thresholds are fixed: defaults of `ArmTrackerConfig` / `StateMachineConfig`, constants in `cameras/analyser.py`
 - `endora/tests/` — pytest suite (no MediaPipe/YOLO needed)
 
 ## Python environment

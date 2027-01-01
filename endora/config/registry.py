@@ -7,6 +7,12 @@ UI metadata. `Settings` (settings.py), config.json's options/schema blocks,
 and debug_server.py's slider/joystick/toggle lists are all derived from
 or checked against this list — see tests/test_registry_sync.py.
 
+Only what depends on the room, the hardware or taste belongs here. Until
+1.9.225 every detection threshold was a setting too; they were fitted to
+recorded gestures and only make sense together, so they are now fixed as the
+defaults of ArmTrackerConfig, StateMachineConfig and the constants at the top of
+cameras/analyser.py. Refit them there, against the recordings in tests/.
+
 Adding a new setting: add one SettingField entry here. Set user_facing=True
 to expose it in the HA Configuration tab (regenerate config.json via
 scripts/gen_config_json.py), and set ui=UIMeta(...) to also expose it as a
@@ -57,18 +63,11 @@ REGISTRY: list[SettingField] = [
                   "Second camera; set equal to A for single-camera mode", group="RTSP", user_facing=True),
     SettingField("rtsp_transport", str, "tcp",
                   "RTSP transport protocol", group="RTSP"),
-    SettingField("rtsp_reconnect_delay_s", float, 5.0,
-                  "Seconds to wait before reconnecting a dropped stream", group="RTSP"),
 
     # ── Frame ────────────────────────────────────────────────────────────
-    SettingField("frame_width", int, 640, "Fallback frame width", group="Frame"),
-    SettingField("frame_height", int, 640, "Fallback frame height", group="Frame"),
-    SettingField("frame_crop_top", float, 0.0, "% of frame to crop from top", group="Frame"),
     SettingField("frame_crop_bottom", float, 0.0, "% of frame to crop from bottom", group="Frame",
                   user_facing=True,
                   ui=UIMeta("Crop bottom (%)", "slider", 0, 60, 1, "View", order=12)),
-    SettingField("frame_crop_left", float, 0.0, "% of frame to crop from left", group="Frame"),
-    SettingField("frame_crop_right", float, 0.0, "% of frame to crop from right", group="Frame"),
 
     # ── Pose (arm-raise detection) ──────────────────────────────────────
     SettingField("yolo_pose_model", str, "yolo11s-pose.onnx",
@@ -96,14 +95,6 @@ REGISTRY: list[SettingField] = [
                   "on both a Pi and a Jetson; the explicit values exist to pin or "
                   "rule out a provider when debugging",
                   group="Pose", enum=("auto", "tensorrt", "cuda", "cpu")),
-    SettingField("motion_threshold", float, 0.015,
-                  "Motion gate: only run YOLO when the frame changes by more than this fraction",
-                  group="Pose", user_facing=True),
-    SettingField("motion_area_min", float, 0.002,
-                  "Fraction of the frame that must change appreciably to count as "
-                  "motion — catches a moving limb, which the frame-average test "
-                  "misses entirely at room distance",
-                  group="Pose", user_facing=True),
     SettingField("yolo_max_skip", int, 4,
                   "Run YOLO at least every N frames even with no motion", group="Pose", user_facing=True),
     SettingField("yolo_max_skip_active", int, 1,
@@ -120,32 +111,6 @@ REGISTRY: list[SettingField] = [
                   "regime where a pose model stops locating an elbow and starts "
                   "placing it on the shoulder-wrist line",
                   group="Pose", user_facing=True),
-    SettingField("crop_refine_margin", float, 0.15,
-                  "Grow the detection box by this fraction per side before cropping. "
-                  "The box hugs the body the first pass found, so a wrist it missed "
-                  "sits just outside it and too tight a crop inherits the blind spot",
-                  group="Pose", user_facing=True),
-    SettingField("crop_refine_max_persons", int, 2,
-                  "At most this many persons re-inferred per frame, worst-resolved "
-                  "first — a latency budget, since each one costs a second inference",
-                  group="Pose", user_facing=True),
-    SettingField("crop_refine_min_box_frac", float, 0.55,
-                  "Only refine a person spanning less than this fraction of the "
-                  "frame's long edge; above it they already fill the model input and "
-                  "a second pass buys nothing but latency",
-                  group="Pose", user_facing=True),
-    SettingField("bg_subtract_enable", bool, True,
-                  "Reject detections whose wrist never moves against the learned background "
-                  "(filters framed pictures/mirrors/TV mis-read as a raised arm)",
-                  group="Pose", user_facing=True,
-                  ui=UIMeta("Ghost rejection", "toggle", order=1,
-                            description="Reject detections whose wrist never moves against the learned "
-                                        "background — filters framed pictures, mirrors, TV content "
-                                        "mis-read as a raised arm")),
-    SettingField("bg_subtract_min_foreground", float, 0.12,
-                  "Min fraction of a wrist's check-patch that must be moving pixels to count as live",
-                  group="Pose", user_facing=True,
-                  ui=UIMeta("Ghost rejection", "slider", 0.0, 0.50, 0.01, "Gesture", order=4)),
     # ── Raise geometry (v1.9.121 rewrite) ────────────────────────────────
     # elevation = (shoulder_y - wrist_y) / |shoulder - wrist|, measured in
     # pixels: the sine of the arm's angle above horizontal. Dimensionless,
@@ -156,99 +121,18 @@ REGISTRY: list[SettingField] = [
                   "Replaces the old frame-fraction margins",
                   group="Pose", user_facing=True,
                   ui=UIMeta("Arm raise angle", "slider", 0.30, 1.0, 0.01, "Gesture", order=0)),
-    SettingField("arm_extension_min", float, 0.80,
-                  "How straight the arm must be (1.0 = fully extended, 0.71 = elbow "
-                  "at 90 degrees) — rejects a hand held at the face",
-                  group="Pose", user_facing=True,
-                  ui=UIMeta("Arm straightness", "slider", 0.50, 1.0, 0.01, "Gesture", order=6)),
-    SettingField("min_arm_len_frac", float, 0.55,
-                  "Refuse to judge an arm whose projection is shorter than this multiple "
-                  "of shoulder width (too foreshortened to read reliably)",
-                  group="Pose"),
-    SettingField("head_rest_rise_max", float, 0.95,
-                  "Reject a raise whose wrist is less than this many shoulder-widths above "
-                  "its shoulder — a hand resting on or behind the head (0 = off)",
-                  group="Pose",
-                  ui=UIMeta("Hand-on-head guard", "slider", 0.0, 2.0, 0.05, "Gesture", order=7)),
-    SettingField("both_up_spread_min", float, 1.0,
-                  "Two-arm flare: the hands must be at least this multiple of the elbows' "
-                  "distance apart — up and out, not clasped on the head (0 = off)",
-                  group="Pose",
-                  ui=UIMeta("Two-arm flare spread", "slider", 0.0, 2.0, 0.05, "Gesture", order=5)),
-    SettingField("other_arm_overhead_max", float, 0.90,
-                  "A one-arm raise does not count while the other arm is at least this high "
-                  "(elevation, however bent) — both hands overhead is a stretch (0 = off)",
-                  group="Pose"),
-    SettingField("other_arm_overhead_visibility", float, 0.60,
-                  "Confidence the other arm's keypoints need before other_arm_overhead_max "
-                  "or other_hand_rise_max applies", group="Pose"),
-    SettingField("other_hand_memory_frames", int, 4,
-                  "Also refuse a one-arm raise if the other hand was up in this many frames "
-                  "of the last other_hand_memory_s (0 = off)", group="Pose"),
-    SettingField("other_hand_memory_s", float, 0.8,
-                  "How far back other_hand_memory_frames looks, in seconds", group="Pose"),
-    SettingField("other_hand_rise_max", float, 0.60,
-                  "A one-arm raise also does not count while the other wrist is this many "
-                  "shoulder widths above its shoulder — hands up in a wide V (0 = off)",
-                  group="Pose"),
-    SettingField("leg_raise_margin", float, 0.05,
-                  "Leg-raise guard: suppresses gestures if ankle/knee is this far above hip", group="Pose"),
-    SettingField("pose_visibility_min", float, 0.45,
-                  "Min landmark visibility to accept a pose (filters furniture)",
-                  group="Pose", user_facing=True,
-                  ui=UIMeta("Min visibility", "slider", 0.05, 0.8, 0.01, "View", order=13)),
-    SettingField("keypoint_visibility_min", float, 0.30,
-                  "Per-keypoint confidence below which a landmark is treated as not-visible", group="Pose"),
 
     # ── Hands (gesture classification) ──────────────────────────────────
-    SettingField("hand_crop_enable", bool, True,
-                  "Run hand detection on a crop around the raised wrist instead of the full "
-                  "frame — makes snap_roll usable at couch distance",
-                  group="Hands", user_facing=True),
 
     # ── Gesture thresholds ───────────────────────────────────────────────
     SettingField("flip_image", bool, False, "Rotate frame 180 degrees", group="Gesture", user_facing=True),
 
     # ── Hysteresis timing ────────────────────────────────────────────────
-    SettingField("flourish_min_climb", float, 0.60,
-                  "How much elevation the sweep must gain (full down-to-up sweep is ~2.0; "
-                  "starting from an armrest, ~0.7)",
-                  group="Hysteresis", user_facing=True),
-    SettingField("flourish_min_rate", float, 0.80,
-                  "How fast the sweep must be, in elevation units per second "
-                  "(a resting arm is ~0, a deliberate flourish 2-3)",
-                  group="Hysteresis", user_facing=True),
-    SettingField("state_confirm_s", float, 0.20,
-                  "Seconds a new arm state must be seen before being accepted",
-                  group="Hysteresis", user_facing=True),
-    SettingField("state_release_s", float, 0.45,
-                  "Seconds of contradictory frames before dropping a confirmed arm state",
-                  group="Hysteresis", user_facing=True),
 
     # ── Fusion ───────────────────────────────────────────────────────────
-    SettingField("fusion_agreement_window_s", float, 1.0,
-                  "Window for cross-camera gesture agreement", group="Fusion"),
     SettingField("cooldown_s", float, 2.0,
                   "Minimum seconds between any two gestures", group="Fusion", user_facing=True,
                   ui=UIMeta("Cooldown (s)", "slider", 0, 10, 0.25, "Gesture", order=3)),
-    SettingField("flourish_max_rate", float, 4.00,
-                  "Upper bound on sweep rate. The minimum alone rewards nonsense: "
-                  "rate is climb over the interval it happened in, so a keypoint "
-                  "jumping between two adjacent samples reports an enormous one. "
-                  "Recorded false snaps measured 8.82/s and 15.25/s; every genuine "
-                  "one sat between 0.89 and 1.85",
-                  group="Gesture", user_facing=True),
-    SettingField("folded_resolution_min", float, 1.60,
-                  "FOLDED_ARMS: minimum shoulder width over head height. Separates a "
-                  "properly resolved person (2.52-4.56 measured) from a detection too "
-                  "small to measure (1.05 on the one that fired at a laptop), using "
-                  "only upper-body points the pose does not conceal",
-                  group="Gesture"),
-    SettingField("folded_visibility_min", float, 0.50,
-                  "FOLDED_ARMS: minimum confidence across the shoulders and wrists "
-                  "this gesture reads. Genuine captures 0.60-1.00; the false positive "
-                  "0.39",
-                  group="Gesture"),
     SettingField("gesture_snap_enable", bool, True,
                   "Fire the SNAP gesture. Turn off gestures you do not use — they still send HA events and can suppress ones you do use",
                   group="Gesture", user_facing=True),
@@ -272,82 +156,6 @@ REGISTRY: list[SettingField] = [
                   "facing the camera, sitting or standing. Reclining is excluded on "
                   "purpose: lying down, forearms on the chest look identical",
                   group="Gesture", user_facing=True),
-    SettingField("folded_wrist_proximity", float, 0.80,
-                  "FOLDED_ARMS: how close the wrists must be, in shoulder widths. A "
-                  "Jeannie stacks the forearms, so the wrists sit apart; seated on the "
-                  "couch they measured 0.64-0.68",
-                  group="Gesture",
-                  ui=UIMeta("Hands-together gap", "slider", 0.30, 1.50, 0.05, "Jeannie", order=16)),
-    SettingField("folded_midline_max", float, 0.35,
-                  "FOLDED_ARMS: how far the midpoint of the two hands may sit from the "
-                  "body midline, in shoulder widths",
-                  group="Gesture"),
-    SettingField("folded_chest_depth", float, 0.80,
-                  "FOLDED_ARMS: how far below the shoulder line the hands may sit, "
-                  "as a fraction of torso length. The whole torso was accepted at "
-                  "first, which includes hands resting on a laptop at roughly 0.6-0.9 "
-                  "down — the default posture on a couch, and the gesture's first "
-                  "false positive",
-                  group="Gesture",
-                  ui=UIMeta("Hands below shoulders", "slider", 0.30, 1.50, 0.05, "Jeannie", order=17)),
-    SettingField("folded_extension_max", float, 0.85,
-                  "FOLDED_ARMS: maximum arm straightness — folded arms are bent arms",
-                  group="Gesture"),
-    SettingField("folded_hands_gap_max", float, 0.50,
-                  "FOLDED_ARMS, standing: how far short of passing each other the hands may "
-                  "stop, in shoulder widths — folded forearms overlap (0 = off)",
-                  group="Gesture"),
-    SettingField("folded_hands_gap_max_seated", float, 0.0,
-                  "The same limit when seated. Off: 0.50 stops more false Jeannies but "
-                  "also some real seated ones (0 = off)",
-                  group="Gesture"),
-    SettingField("folded_standing_knee_drop", float, 0.80,
-                  "Knees this many shoulder widths below the hips count as standing, for "
-                  "folded_hands_gap_max", group="Gesture"),
-    SettingField("folded_wrist_above_elbow_min", float, -0.03,
-                  "FOLDED_ARMS: lowest the wrists may sit relative to the elbows, in "
-                  "shoulder widths (negative = below) — rejects hands low on a laptop",
-                  group="Gesture"),
-    SettingField("folded_wrist_above_elbow_max", float, 0.40,
-                  "FOLDED_ARMS: highest the wrists may sit above the elbows — rejects "
-                  "hands held up at the chest or face (0 = band off)",
-                  group="Gesture"),
-    SettingField("folded_arm_span_max", float, 2.00,
-                  "FOLDED_ARMS: ceiling on arm span (upper arm + forearm) in shoulder "
-                  "widths. An occluded body reads LONG — hands hidden behind furniture "
-                  "make the model invent wrists in the visible chest and splay the "
-                  "elbows against narrow visible shoulders. Fitted at 1.60 against "
-                  "people at rest; raised to 2.0 once the nod was required, because "
-                  "seated Jeannies on the couch measured 1.72-1.80",
-                  group="Gesture",
-                  ui=UIMeta("Arm span max", "slider", 1.20, 3.00, 0.05, "Jeannie", order=18)),
-    SettingField("folded_lean_max_deg", float, 45.0,
-                  "FOLDED_ARMS: maximum torso lean off vertical, in degrees — excludes "
-                  "lying down. Sitting on the living-room couch measures 31-38 degrees, "
-                  "lying on it 54-74. The nod, not this, is what separates a gesture "
-                  "from resting, so this only has to exclude lying down",
-                  group="Gesture",
-                  ui=UIMeta("Max lean (°)", "slider", 15, 75, 1, "Jeannie", order=15)),
-    SettingField("folded_recline_memory_s", float, 1.5,
-                  "FOLDED_ARMS: for how long a confident sighting of a reclining body "
-                  "keeps suppressing the gesture. The pose model alternates between a "
-                  "correct reclined skeleton and a hallucinated upright one on the same "
-                  "body, so a per-frame posture test alone is outvoted by the bad frames",
-                  group="Gesture"),
-    SettingField("folded_require_nod", bool, True,
-                  "FOLDED_ARMS (Jeannie) also needs a nod while the arms are folded. "
-                  "Without it the pose fires on anyone resting with their hands together",
-                  group="Gesture",
-                  ui=UIMeta("Jeannie needs a nod", "toggle", order=2,
-                               description="FOLDED_ARMS fires only after a nod while the arms are folded")),
-    SettingField("folded_nod_hold_s", float, 1.5,
-                  "FOLDED_ARMS: how long after a fully folded frame the fold survives the "
-                  "head dropping below the shoulders, so a deep nod is measured (0 = off)",
-                  group="Gesture"),
-    SettingField("folded_nod_hold_chest_slack", float, 0.15,
-                  "FOLDED_ARMS: during that hold, how far past the bottom of the chest band "
-                  "the hands may read, in shoulder widths — the shoulders drop with the head",
-                  group="Gesture"),
     SettingField("folded_nod_min_dip", float, 0.20,
                   "FOLDED_ARMS: how far the head must dip towards the shoulders and come "
                   "back, in shoulder widths, to count as a nod. Deliberate Jeannies "
@@ -355,51 +163,6 @@ REGISTRY: list[SettingField] = [
                   "Each held fold without one logs the largest dip measured",
                   group="Gesture",
                   ui=UIMeta("Nod depth", "slider", 0.05, 0.50, 0.01, "Jeannie", order=14)),
-    SettingField("folded_nod_arms_ratio_max", float, 0.0,
-                  "FOLDED_ARMS: reject a nod whose hands moved more than this fraction "
-                  "of the head's travel (meant for sipping from a mug held at the "
-                  "chest). OFF (0) by default: at 0.6 it rejected every one of the "
-                  "user's real seated Jeannies (1.03-2.08) — folded hands make the wrist "
-                  "keypoints jump. Every nod is now recorded to refit it",
-                  group="Gesture",
-                  ui=UIMeta("Arms-still ratio (0 = off)", "slider", 0.0, 3.0, 0.05, "Jeannie", order=19)),
-    SettingField("folded_posture_visibility_min", float, 0.50,
-                  "FOLDED_ARMS: confidence floor for the hips and knees before they may "
-                  "veto the gesture on posture. Higher than folded_visibility_min "
-                  "because a guessed hip that blocks a real gesture is worse than one "
-                  "that fails to block a false one",
-                  group="Gesture"),
-    SettingField("flourish_require_progressive", bool, False,
-                  "Require the sweep to have been progressive — the arm actually "
-                  "observed passing through the elevations between, not jumping "
-                  "between two extremes. Off by default: across fourteen recorded "
-                  "snaps it would suppress five, and only two are confirmed false. "
-                  "Needs labelled captures before it can honestly be enabled",
-                  group="Gesture"),
-    SettingField("body_scale_min_ratio", float, 0.55,
-                  "Reject a frame whose body measures less than this fraction of the "
-                  "track's recent median size — the detector substituting a collapsed "
-                  "skeleton, which every scale-relative guard is blind to by "
-                  "construction. People do not shrink by half in a seventh of a "
-                  "second. Measured: genuine captures stay above 0.70, the known "
-                  "false positives reach 0.47 and 0.23",
-                  group="Gesture"),
-    SettingField("body_scale_min_samples", int, 5,
-                  "Body-size samples a track needs before body_scale_min_ratio "
-                  "applies; below it the check abstains, since a newly acquired "
-                  "track has no history to be inconsistent with",
-                  group="Gesture"),
-    SettingField("body_scale_reject_run_max", int, 3,
-                  "Consecutive scale rejections after which a track accepts the new "
-                  "size. Without it the check is a trap: a rejected frame does not "
-                  "update the median, so somebody walking away from the camera would "
-                  "be rejected once and then permanently",
-                  group="Gesture"),
-    SettingField("cross_gesture_cooldown_s", float, 0.5,
-                  "Minimum seconds before a DIFFERENT gesture type may fire. Deliberately "
-                  "short — its only job is to stop one gesture's residual motion triggering "
-                  "another; the full cooldown_s still applies per gesture",
-                  group="Fusion", user_facing=True),
     SettingField("single_camera_mode", bool, False,
                   "Run a single analyser using the full core count", group="Fusion", user_facing=True),
 
@@ -435,10 +198,6 @@ REGISTRY: list[SettingField] = [
                   "Output frame width of the dewarped image", group="Dewarp", user_facing=True),
     SettingField("dewarp_out_height", int, 480,
                   "Output frame height of the dewarped image", group="Dewarp", user_facing=True),
-    SettingField("dewarp_cx", float, -1.0,
-                  "Fisheye circle centre X (-1 = frame geometric centre)", group="Dewarp"),
-    SettingField("dewarp_cy", float, -1.0,
-                  "Fisheye circle centre Y (-1 = frame geometric centre)", group="Dewarp"),
 
     # ── Low-light / night-vision enhancement ────────────────────────────
     SettingField("low_light_enhance", bool, False,
@@ -446,7 +205,6 @@ REGISTRY: list[SettingField] = [
                   ui=UIMeta("CLAHE enhance", "toggle", order=0,
                             description="Boost local contrast before pose inference — helps dark "
                                         "clothing on dark backgrounds")),
-    SettingField("low_light_clip", float, 2.0, "CLAHE clip limit", group="Low-light"),
 
     # ── Chime (arm-up audio feedback) ───────────────────────────────────
     SettingField("chime_enable", bool, False,
@@ -471,27 +229,6 @@ REGISTRY: list[SettingField] = [
     SettingField("hold_duration_s", float, 3.0,
                   "Seconds after SNAP that arm must stay up to fire HOLD", group="Hysteresis", user_facing=True,
                   ui=UIMeta("Hold time (s)", "slider", 1.0, 6.0, 0.25, "Gesture", order=8)),
-    SettingField("double_snap_window_s", float, 3.0,
-                  "Seconds within which two snaps count as DOUBLE_SNAP", group="Hysteresis", user_facing=True),
-    SettingField("sustain_credit_ticks", float, 2.5,
-                  "How much of one gap between matched frames may count towards "
-                  "sustain_s, in TICKS rather than seconds so it does not become a "
-                  "frame-rate-dependent threshold. Forgiving a gap and crediting it "
-                  "are different questions: crediting it let two lone frames 0.6 s "
-                  "apart satisfy a 0.5 s sustain",
-                  group="Gesture"),
-    SettingField("sustain_gap_s", float, 0.85,
-                  "How long a sustained pose may go unmatched and still count as held. "
-                  "Folded hands mutually occlude, so the measured wrist gap swings "
-                  "between 0.06 and 0.85 shoulder widths in adjacent frames while the "
-                  "person has not moved — demanding an unbroken run meant firing only "
-                  "when a good frame happened to land under the timer",
-                  group="Hysteresis", user_facing=True),
-    SettingField("sustain_s", float, 0.5,
-                  "Seconds held for CROSS_ARMS / T_POSE / RAISE_BOTH", group="Hysteresis", user_facing=True),
-    SettingField("sustained_rearm_s", float, 2.0,
-                  "Sustained-pose gestures fire once per pose entry; the pose must be released "
-                  "this long before it can fire again", group="Hysteresis", user_facing=True),
 ]
 
 REGISTRY_BY_KEY: dict[str, SettingField] = {f.key: f for f in REGISTRY}
@@ -504,37 +241,14 @@ REGISTRY_BY_KEY: dict[str, SettingField] = {f.key: f for f in REGISTRY}
 # chasing behaviour that no longer matched the code.
 GESTURE_CRITICAL: list[str] = [
     "yolo_pose_model", "yolo_imgsz", "yolo_conf", "yolo_keep_conf",
-    "raise_elevation_min", "arm_extension_min", "min_arm_len_frac",
-    "head_rest_rise_max", "both_up_spread_min",
-    "other_arm_overhead_max", "other_arm_overhead_visibility", "other_hand_rise_max",
-    "flourish_min_climb", "flourish_min_rate",
-    "flourish_max_rate", "folded_visibility_min",
-    "gesture_snap_enable", "gesture_cross_arms_enable",
-    "gesture_t_pose_enable", "gesture_raise_both_enable",
-    "gesture_folded_arms_enable",
-    "folded_wrist_proximity", "folded_midline_max",
-    "folded_chest_depth", "folded_extension_max",
-    "folded_wrist_above_elbow_min", "folded_wrist_above_elbow_max",
-    "folded_hands_gap_max", "folded_hands_gap_max_seated",
-    "folded_standing_knee_drop", "other_hand_memory_frames", "other_hand_memory_s",
-    "folded_resolution_min", "sustain_gap_s",
-    "sustain_credit_ticks",
-    "folded_lean_max_deg",
-    "folded_arm_span_max", "body_scale_min_ratio",
-    "folded_recline_memory_s", "folded_posture_visibility_min",
-    "folded_require_nod", "folded_nod_min_dip", "folded_nod_arms_ratio_max",
-    "folded_nod_hold_s", "folded_nod_hold_chest_slack",
-    # HOLD was missing here while every other gesture flag was listed, and
-    # it is the one that most visibly surprises: it fires hold_duration_s
-    # after a successful SNAP, from the same raised arm, with its own HA
-    # event and its own chime. Someone who left their arm up reads that as
-    # the detector firing twice for one gesture, and nothing in the startup
-    # diagnostic said HOLD was enabled.
+    "raise_elevation_min", "folded_nod_min_dip", "cooldown_s",
+    "gesture_snap_enable", "gesture_double_snap_enable",
+    # HOLD fires hold_duration_s after a successful SNAP, from the same raised
+    # arm, with its own HA event and chime. Someone who left their arm up
+    # reads that as one gesture firing twice, so the log has to explain it.
     "gesture_hold_enable", "hold_duration_s",
-    "gesture_double_snap_enable", "double_snap_window_s",
-    "cross_gesture_cooldown_s",
-    "state_confirm_s", "state_release_s", "cooldown_s", "sustained_rearm_s",
-    "pose_visibility_min", "keypoint_visibility_min",
+    "gesture_cross_arms_enable", "gesture_t_pose_enable",
+    "gesture_raise_both_enable", "gesture_folded_arms_enable",
     # The pose sample rate ceiling (see _StageTimer): a sweep is only
     # measurable if several samples land inside flourish_window_s, and
     # these two decide how often the model looks.

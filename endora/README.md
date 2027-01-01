@@ -20,10 +20,10 @@ All gestures are detected from body pose alone — no hand detection required. T
 |---|---|
 | `endora-snap` | Raise one arm straight up — fires quickly |
 | `endora-hold` | Raise one arm and keep it up for `hold_duration_s` (default 1.5s) |
-| `endora-double-snap` | Raise one arm, lower it, raise again within `double_snap_window_s` (default 3s) |
-| `endora-raise-both` | Raise both arms straight up and hold for `sustain_s` (default 0.5s) |
-| `endora-t-pose` | Extend both arms horizontally to the sides, hold for `sustain_s` |
-| `endora-cross-arms` | Cross arms in front of chest (each wrist near opposite shoulder), hold for `sustain_s` |
+| `endora-double-snap` | Raise one arm, lower it, raise again within 3 s |
+| `endora-raise-both` | Raise both arms straight up and hold for 0.5 s |
+| `endora-t-pose` | Extend both arms horizontally to the sides, hold for 0.5 s |
+| `endora-cross-arms` | Cross arms in front of chest (each wrist near opposite shoulder), hold for 0.5 s |
 | `endora-folded-arms` | Jeannie: fold your hands together at your chest, facing the camera, sitting or standing, and **nod** — the pose alone is how people rest, so it needs the nod. Plays its own sound rather than the arm-raise chime |
 
 FOLDED_ARMS is the only gesture with posture and orientation requirements,
@@ -372,35 +372,39 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 > read `feedback.jsonl`, decide which threshold to change, and lock in fixes with
 > regression captures), see **[docs/TRAINING.md](docs/TRAINING.md)**.
 
+> Names marked † are not options. They were fitted together to recorded
+> gestures and are fixed in code: the defaults of `ArmTrackerConfig`
+> (`cameras/arm_tracker.py`) and `StateMachineConfig` (`core/state_machine.py`),
+> or a constant at the top of `cameras/analyser.py`. Change one only with
+> recordings to replay it against.
+
 | Problem | Fix |
 |---|---|
-| No skeleton / tracking furniture | Raise `pose_visibility_min` toward `0.5`; centre yourself with `dewarp_pan` |
+| No skeleton / tracking furniture | Raise `pose_visibility_min`† toward `0.5`; centre yourself with `dewarp_pan` |
 | Arm raise not detected | Lower `raise_elevation_min` toward `0.75` — but a hand behind the head while reclining measures 0.70-0.83 |
 | Arm raise triggers too easily | Raise `raise_elevation_min` toward `0.90` |
-| SNAP not firing at all | Check the pose sample rate first — see the row below. Then lower `flourish_min_climb` / `flourish_min_rate` |
+| SNAP not firing at all | Check the pose sample rate first — see the row below. Then lower `flourish_min_climb`† / `flourish_min_rate`† |
 | SNAP fires only occasionally, and the debug overlay shows an implausible `sweep` rate (10+/s) | The model is sampling too slowly to see the sweep: the log's `pose N sample/s` is the number that matters, not the camera fps. Raise it (faster model, lower `yolo_imgsz`, better hardware) rather than loosening thresholds |
 | CPU pegged whenever someone is in the room | `yolo_max_skip_active` is `1` — every frame while a person is tracked. Correct on a GPU; on a Pi try `3` |
-| FOLDED_ARMS not firing | Standing, tuck the hands in so the forearms clearly overlap — `forearms not overlapped` in the log means they did not; raise `folded_hands_gap_max` (0.50) if they did. It also needs a nod while the arms are folded — the log line `FOLDED_ARMS blocked: no_nod … largest dip X` shows how far your head dipped; lower `folded_nod_min_dip` toward that value. If instead it says `nod rejected: the arms moved with the head`, `folded_nod_arms_ratio_max` is switched on — it is off (0) by default because it rejected real seated Jeannies; set it back to 0. You must also be square to the camera and upright — turned side-on fails `folded_resolution_min`, and reclining is excluded by design (lying down with forearms on the chest is the same shape). Then loosen `folded_wrist_proximity` |
-| FOLDED_ARMS fires when you did not mean it | Check `folded_require_nod` is on, then raise `folded_nod_min_dip`. If you were drinking or holding something at your chest, `folded_nod_arms_ratio_max` can reject nods where the hands move with the head — off by default, because at 0.6 it also rejected real seated Jeannies. Every nod is recorded as `…_nod_accepted_…` / `…_nod_rejected_…` in the captures, with the ratio in the note, for refitting it. Tightening `folded_midline_max` toward `0.25` also helps — keep it below `cross_arms_min_crossing` or it overlaps CROSS_ARMS |
-| SNAP fires when you stretch with both hands up | `other_arm_overhead_max` (0.90) refuses a one-arm raise while the other arm is that high, however bent, if its keypoints are seen at `other_arm_overhead_visibility` (0.60) or better — or while the other wrist is `other_hand_rise_max` (0.60) shoulder widths above its shoulder, for hands up in a wide V. Lower either to catch more; raise it, or set 0, if a real snap with the other hand up is being refused |
+| FOLDED_ARMS not firing | Standing, tuck the hands in so the forearms clearly overlap — `forearms not overlapped` in the log means they did not; raise `folded_hands_gap_max`† (0.50) if they did. It also needs a nod while the arms are folded — the log line `FOLDED_ARMS blocked: no_nod … largest dip X` shows how far your head dipped; lower `folded_nod_min_dip` toward that value. If instead it says `nod rejected: the arms moved with the head`, `folded_nod_arms_ratio_max`† is switched on — it is off (0) by default because it rejected real seated Jeannies; set it back to 0. You must also be square to the camera and upright — turned side-on fails `folded_resolution_min`†, and reclining is excluded by design (lying down with forearms on the chest is the same shape). Then loosen `folded_wrist_proximity`† |
+| FOLDED_ARMS fires when you did not mean it | Raise `folded_nod_min_dip`. If you were drinking or holding something at your chest, `folded_nod_arms_ratio_max`† can reject nods where the hands move with the head — off by default, because at 0.6 it also rejected real seated Jeannies. Every nod is recorded as `…_nod_accepted_…` / `…_nod_rejected_…` in the captures, with the ratio in the note, for refitting it. Tightening `folded_midline_max`† toward `0.25` also helps — keep it below `cross_arms_min_crossing` or it overlaps CROSS_ARMS |
+| SNAP fires when you stretch with both hands up | `other_arm_overhead_max`† (0.90) refuses a one-arm raise while the other arm is that high, however bent, if its keypoints are seen at `other_arm_overhead_visibility`† (0.60) or better — or while the other wrist is `other_hand_rise_max`† (0.60) shoulder widths above its shoulder, for hands up in a wide V. Lower either to catch more; raise it, or set 0, if a real snap with the other hand up is being refused |
 | Two events per gesture (a second chime ~1.5 s later) | That is HOLD. Set `gesture_hold_enable: false`, or adjust `hold_duration_s` |
 | HOLD fires too soon / too late | Adjust `hold_duration_s` |
-| T-pose fires when raising both arms | Raise `sustain_s` toward `1.0` |
+| T-pose fires when raising both arms | Raise `sustain_s`† toward `1.0` |
 | Cross-arms not detecting | Wrists need to be quite close to opposite shoulders; pose must be clean |
 | High CPU | Switch to `yolo_pose_model: yolo11n-pose.onnx` (nano, ~25 ms/frame); lower `yolo_imgsz` toward `320` |
 | Pose drops on unusual poses / distant people | Raise `yolo_imgsz` toward `640` (or try `480` as a middle ground), or switch `yolo_pose_model` to `yolo11s-pose.onnx` (small, more accurate) |
 | `yolo_imgsz` change has no effect | Only `320`/`480`/`640` are bundled — any other value silently falls back to `640` on a Pi (no runtime ONNX export on aarch64) |
-| SNAP fires with nobody in frame (framed pictures, mirrors, TV) | Raise `bg_subtract_min_foreground` toward `0.20`; check `/captures` on the debug page to confirm the ghost source |
-| Real gesture rejected as a "ghost" | Lower `bg_subtract_min_foreground` toward `0.05`, or disable `bg_subtract_enable` |
-| SNAP fires from resting a hand near your own face (glasses, phone, scratching) | Raise `arm_extension_min` toward `0.85` — a hand at the face bends the elbow, so it fails on straightness |
-| Genuine raise near your head gets rejected | Lower `arm_extension_min` toward `0.75` |
-| SNAP fires from resting a hand on or behind your head (reclining, easy chair) | Raise `head_rest_rise_max` toward `1.05` — the wrist of a hand on the head rises about one shoulder-width above the shoulder, a real raise more |
-| Genuine raise with a bent arm gets rejected | Lower `head_rest_rise_max` toward `0.85`, or `0` to disable |
+| SNAP fires with nobody in frame (framed pictures, mirrors, TV) | Raise `_WRIST_FOREGROUND_MIN`† toward `0.20`; check `/captures` on the debug page to confirm the ghost source |
+| Real gesture rejected as a "ghost" | Lower `_WRIST_FOREGROUND_MIN`† toward `0.05` |
+| SNAP fires from resting a hand near your own face (glasses, phone, scratching) | Raise `arm_extension_min`† toward `0.85` — a hand at the face bends the elbow, so it fails on straightness |
+| Genuine raise near your head gets rejected | Lower `arm_extension_min`† toward `0.75` |
+| SNAP fires from resting a hand on or behind your head (reclining, easy chair) | Raise `head_rest_rise_max`† toward `1.05` — the wrist of a hand on the head rises about one shoulder-width above the shoulder, a real raise more |
+| Genuine raise with a bent arm gets rejected | Lower `head_rest_rise_max`† toward `0.85`, or `0` to disable |
 
-> A settings file may still name options that were removed because nothing
-> read them (`arm_above_head_tolerance`, `snap_forearm_min`, the `wave_*`,
-> `palm_*` and `fist_*` thresholds and others). They are ignored when the file
-> is loaded, as they always were, and can be deleted.
+> A settings file may still name options that no longer exist. They are
+> ignored, listed once in the log at startup, and can be deleted.
 
 ---
 
@@ -416,17 +420,9 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 | `ha_event_name` | `gesture_detected` | HA event type fired on gesture |
 | `log_level` | `info` | `debug` / `info` / `warning` / `error` |
 | `raise_elevation_min` | `0.85` | How far above horizontal an arm must point to count as raised (1.0 = straight up). Same value standing, sitting or lying down |
-| `arm_extension_min` | `0.80` | How straight the arm must be (1.0 = fully extended, 0.71 = elbow at 90°) |
-| `pose_visibility_min` | `0.45` | Min landmark visibility to accept a pose (filters furniture) |
-| `head_rest_rise_max` | `0.95` | Reject a raise whose wrist rises less than this many shoulder-widths above its shoulder — a hand resting on or behind your head (`0` = off) |
-| `flourish_min_climb` | `0.60` | How much elevation the sweep must gain |
-| `flourish_min_rate` | `0.80` | How fast the sweep must be (elevation per second) |
-| `hold_duration_s` | `1.5` | Seconds after SNAP that arm must stay up to fire HOLD |
-| `double_snap_window_s` | `3.0` | Seconds within which two snaps count as DOUBLE_SNAP |
-| `sustain_s` | `0.5` | Seconds held for CROSS_ARMS / T_POSE / RAISE_BOTH |
+| `hold_duration_s` | `3.0` | Seconds after SNAP that arm must stay up to fire HOLD |
+| `folded_nod_min_dip` | `0.20` | How deep the nod must be while the arms are folded, in shoulder widths (debug page or `settings.yaml`) |
 | `cooldown_s` | `2.0` | Minimum seconds between any two gestures |
-| `bg_subtract_enable` | `true` | Reject detections whose wrist never moves against the learned background (filters framed pictures/mirrors/TV mis-read as a raised arm) |
-| `bg_subtract_min_foreground` | `0.12` | Min fraction of a wrist's check-patch that must be "moving" pixels to count as live |
 | `frame_crop_bottom` | `0` | % of frame to crop from bottom |
 | `flip_image` | `false` | Rotate frame 180° |
 | `low_light_enhance` | `false` | CLAHE contrast boost |

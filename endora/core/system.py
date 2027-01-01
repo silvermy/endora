@@ -25,6 +25,9 @@ from output.chime import make_chime_notifier
 
 log = logging.getLogger(__name__)
 
+_FRAME_SIZE = 640          # fallback until the stream reports its own size
+_RECONNECT_DELAY_S = 5.0   # wait before reopening a dropped stream
+
 # Gestures that get their own sound, distinct from the arm-raise chime.
 # Keyed by Gesture so the mapping is checked by the type system rather than
 # by a string that could drift from the enum.
@@ -53,17 +56,17 @@ class GestureSystem:
 
         self.cam_a = RtspCapture(
             rtsp_url=settings.rtsp_url_a,
-            width=settings.frame_width,
-            height=settings.frame_height,
-            reconnect_delay_s=settings.rtsp_reconnect_delay_s,
+            width=_FRAME_SIZE,
+            height=_FRAME_SIZE,
+            reconnect_delay_s=_RECONNECT_DELAY_S,
             rtsp_transport=settings.rtsp_transport,
             name="CamA",
         )
         self.cam_b = None if self._single else RtspCapture(
             rtsp_url=settings.rtsp_url_b,
-            width=settings.frame_width,
-            height=settings.frame_height,
-            reconnect_delay_s=settings.rtsp_reconnect_delay_s,
+            width=_FRAME_SIZE,
+            height=_FRAME_SIZE,
+            reconnect_delay_s=_RECONNECT_DELAY_S,
             rtsp_transport=settings.rtsp_transport,
             name="CamB",
         )

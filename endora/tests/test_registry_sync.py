@@ -77,20 +77,15 @@ def test_debug_page_lists_derived_from_registry_match_known_layout():
     from cameras.debug_server import _PARAMS, _JOY_PARAMS, _TOGGLES
 
     assert [p[0] for p in _PARAMS] == [
-        "raise_elevation_min",
-        "cooldown_s", "bg_subtract_min_foreground", "both_up_spread_min",
-        "arm_extension_min",
-        "head_rest_rise_max", "hold_duration_s",
+        "raise_elevation_min", "cooldown_s", "hold_duration_s",
         "yolo_conf", "yolo_keep_conf",
-        "dewarp_vfov", "frame_crop_bottom", "pose_visibility_min",
-        "folded_nod_min_dip", "folded_lean_max_deg", "folded_wrist_proximity",
-        "folded_chest_depth", "folded_arm_span_max", "folded_nod_arms_ratio_max",
+        "dewarp_vfov", "frame_crop_bottom",
+        "folded_nod_min_dip",
     ]
     assert [p[5] for p in _PARAMS] == (
-        ["Gesture"] * 7 + ["Body"] * 2 + ["View"] * 3 + ["Jeannie"] * 6)
+        ["Gesture"] * 3 + ["Body"] * 2 + ["View"] * 2 + ["Jeannie"])
     assert [p[0] for p in _JOY_PARAMS] == ["dewarp_pan", "dewarp_tilt"]
-    assert [p[0] for p in _TOGGLES] == ["low_light_enhance", "bg_subtract_enable",
-                                        "folded_require_nod"]
+    assert [p[0] for p in _TOGGLES] == ["low_light_enhance"]
 
 
 def test_no_two_debug_page_controls_share_an_order():

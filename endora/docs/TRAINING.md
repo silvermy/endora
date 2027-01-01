@@ -39,7 +39,7 @@ gesture independently.
 **Mental model of the two key gates:**
 - **Stage 2 (ArmTracker)** decides *"is an arm up?"* — geometry + visibility.
 - **Stage 3 (StateMachine)** decides *"is this arm-up a deliberate gesture?"* —
-  verticality (`forearm_dy`) and sweep (`flourish_min_climb`, `flourish_min_rate`) and time held (`hold_duration_s`…).
+  verticality (`forearm_dy`) and sweep (`flourish_min_climb`†, `flourish_min_rate`†) and time held (`hold_duration_s`…).
 
 ---
 
@@ -102,7 +102,7 @@ df["label"].value_counts()
 - **`near_miss` reasons tell you exactly which gate blocked the gesture:**
   - `no_flourish: arm is up but did not sweep — climb=0.45 (need 0.60), rate=…` → the
     arm *was* up but got there too slowly or from too high → lower
-    **`flourish_min_climb`** / **`flourish_min_rate`** (Stage 3).
+    **`flourish_min_climb`**† / **`flourish_min_rate`**† (Stage 3).
 - **A `false_negative` whose `recent_readings` are all `DOWN`** → the arm never
   reached `SINGLE_UP` → it's a Stage-2 problem (visibility, camera angle, or
   `raise_elevation_min`), not a Stage-3 timing problem.
@@ -115,18 +115,24 @@ df["label"].value_counts()
 
 Change one thing at a time, then re-test and re-gather feedback.
 
+> Names marked † are not options. They were fitted together to recorded
+> gestures and are fixed in code: the defaults of `ArmTrackerConfig`
+> (`cameras/arm_tracker.py`) and `StateMachineConfig` (`core/state_machine.py`),
+> or a constant at the top of `cameras/analyser.py`. Change one only with
+> recordings to replay it against.
+
 | Symptom (from feedback) | Stage | Knob | Direction |
 |---|---|---|---|
 | `false_negative`, readings all `DOWN`, arm clearly up | 2 | `raise_elevation_min` | ↓ (e.g. 0.85 → 0.80) |
-| One shoulder hidden (couch/blanket) rejects you | 2 | `pose_visibility_min` / `keypoint_visibility_min` | ↓ slightly |
+| One shoulder hidden (couch/blanket) rejects you | 2 | `pose_visibility_min`† / `keypoint_visibility_min`† | ↓ slightly |
 | Reclined raises missed (lying down) | 2 | `raise_elevation_min` | ↓ (raises hand-behind-head false-positive risk; one value for every posture) |
-| `near_miss: no_flourish …`, a genuine raise | 3 | `flourish_min_climb` / `flourish_min_rate` | ↓ toward the climb and rate it reports |
+| `near_miss: no_flourish …`, a genuine raise | 3 | `flourish_min_climb`† / `flourish_min_rate`† | ↓ toward the climb and rate it reports |
 | HOLD fires too soon/late | 3 | `hold_duration_s` | adjust |
-| T-pose fires while raising both arms | 3 | `sustain_s` | ↑ toward 1.0 |
-| Gesture flickers / drops mid-hold | 3 | `state_release_s` | ↑ to bridge YOLO dropouts |
-| Single-frame phantom gestures | 3 | `state_confirm_s` | ↑ |
-| Tracking furniture / paintings | 1–2 | `pose_visibility_min`, `yolo_conf` | ↑ |
-| `no_pose`, slow arm lifts missed | 1 | `motion_threshold` ↓ / `yolo_max_skip` ↓ | more frequent YOLO |
+| T-pose fires while raising both arms | 3 | `sustain_s`† | ↑ toward 1.0 |
+| Gesture flickers / drops mid-hold | 3 | `state_release_s`† | ↑ to bridge YOLO dropouts |
+| Single-frame phantom gestures | 3 | `state_confirm_s`† | ↑ |
+| Tracking furniture / paintings | 1–2 | `pose_visibility_min`†, `yolo_conf` | ↑ |
+| `no_pose`, slow arm lifts missed | 1 | `_MOTION_MEAN_MIN`† ↓ / `yolo_max_skip` ↓ | more frequent YOLO |
 | High CPU | 1 | `yolo_pose_model` → nano, or `yolo_imgsz` ↓ | — |
 | Pose drops on unusual poses | 1 | `yolo_pose_model` → `yolo11s-pose.onnx`, `yolo_imgsz` ↑ | more accuracy |
 
@@ -205,7 +211,7 @@ for raises you meant.
 - **Diagnosis:** the arm was seen and was high enough, and it moved fast enough,
   but it started from high up (an armrest) so it climbed too little. A Stage-3
   problem, not detection.
-- **Fix:** lower `flourish_min_climb` to ~0.50. Re-test → the near-misses convert
+- **Fix:** lower `flourish_min_climb`† to ~0.50. Re-test → the near-misses convert
   to `fired`.
 - **Lock it in:** with `ENDORA_RECORD_TESTS=1`, perform the raise, copy the
   saved `.npz` into `tests/captures/`, commit. Now a future change that asks for

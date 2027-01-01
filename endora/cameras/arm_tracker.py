@@ -682,7 +682,7 @@ class ArmTrackerConfig:
     # At least ONE shoulder must exceed this confidence. Uses max (not
     # average) so a real person with one shoulder hidden by a blanket,
     # cushion or side-on pose is not rejected outright.
-    pose_visibility_min: float = 0.55
+    pose_visibility_min: float = 0.45
     # Per-keypoint confidence below which a single landmark is treated as
     # not-visible, gating each arm independently.
     keypoint_visibility_min: float = 0.30

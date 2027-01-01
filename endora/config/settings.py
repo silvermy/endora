@@ -26,16 +26,10 @@ class Settings:
     rtsp_url_b: str = "rtsp://user:pass@192.168.1.100:554/stream1"
     # Advanced: override in settings.yaml if needed
     rtsp_transport: str = "tcp"
-    rtsp_reconnect_delay_s: float = 5.0
 
     # ── Frame ─────────────────────────────────────────────────────────────
     # Advanced: override in settings.yaml if needed
-    frame_width: int = 640
-    frame_height: int = 640
-    frame_crop_top: float = 0.0
     frame_crop_bottom: float = 0.0
-    frame_crop_left: float = 0.0
-    frame_crop_right: float = 0.0
 
     # ── Pose (arm-raise detection) ────────────────────────────────────────
     # Advanced: override in settings.yaml if needed
@@ -72,18 +66,6 @@ class Settings:
     # one. Pin a value when you need to prove where inference is running (or
     # force it off the GPU to compare). Also settable as YOLO_EXECUTION_PROVIDER.
     yolo_execution_provider: str = "auto"
-    # Motion gate: only run YOLO when the frame changes by more than this
-    # fraction (0–1 mean absolute pixel difference over an 80×60 thumbnail).
-    # 0.008 catches slow arm raises (low per-frame velocity); 0.0 = always run.
-    motion_threshold: float = 0.015
-    # Second, more sensitive motion test: the fraction of the frame that
-    # changed appreciably. The mean above is the wrong statistic for one
-    # person in a wide view — measured on a real living-room frame, an
-    # arm-sized limb moving shifts the mean by only 0.0016 and a whole person
-    # by 0.0115, both under the 0.015 default, so a gesture never woke the
-    # detector and the arm was sampled only by the idle heartbeat. Either
-    # test firing counts as motion. Sensor noise scores 0 here.
-    motion_area_min: float = 0.002
     # Heartbeat: even with no motion, run YOLO at least every N frames so
     # slow arm lifts are eventually detected. 6 ≈ re-confirm every ~0.6s at 10fps.
     yolo_max_skip: int = 4
@@ -100,29 +82,6 @@ class Settings:
     # pixels of the person. Off by default: it costs an extra inference per
     # refined person, and the close-range case does not need it.
     crop_refine_enable: bool = False
-    # Grow the detector's box by this fraction on each side before cropping.
-    # The box hugs the body the first pass found; a wrist it missed sits just
-    # outside, so too tight a crop inherits the first pass's blind spot.
-    crop_refine_margin: float = 0.15
-    # Latency budget: at most this many persons re-inferred per frame,
-    # smallest (worst-resolved) first.
-    crop_refine_max_persons: int = 2
-    # Only refine a person whose box spans less than this fraction of the
-    # frame's long edge. Above it they already fill the model input.
-    crop_refine_min_box_frac: float = 0.55
-    # Background-subtraction liveness filter: rejects a YOLO detection whose
-    # wrist(s) sit entirely over pixels the adaptive background model considers
-    # static. Catches things like a framed picture on the wall that YOLO
-    # mis-reads as a person with a permanently raised arm — a real arm-raise
-    # always shows up as freshly-changed (foreground) pixels at the wrist, no
-    # matter how long the rest of the room has looked the same. Continuously
-    # re-learns the scene, so gradual lighting drift (day/night, lamps) doesn't
-    # trip it. Disable if it ever suppresses a real gesture.
-    bg_subtract_enable: bool = True
-    # Minimum fraction of a wrist's small check-patch that must read as
-    # foreground for that wrist to count as "moving". Lower = more permissive
-    # (catches subtler motion, e.g. under a blanket) but slower to flag ghosts.
-    bg_subtract_min_foreground: float = 0.12
     # ── Raise geometry ────────────────────────────────────────────────────
     # elevation = (shoulder_y - wrist_y) / |shoulder - wrist|, computed in
     # PIXELS: the sine of the arm's angle above horizontal. 1.0 = straight
@@ -130,97 +89,12 @@ class Settings:
     # same thing at any camera distance, any frame shape, and in any posture
     # — standing, sitting or lying on a couch.
     raise_elevation_min: float = 0.85
-    # How straight the arm must be: |shoulder-wrist| / (upper arm + forearm).
-    # 1.0 = fully extended, 0.71 = elbow at 90 degrees. A hand held against
-    # your own face scores low, which is why the old wrist-near-nose veto is
-    # gone. Lower toward 0.70 if bent-elbow raises should count.
-    arm_extension_min: float = 0.80
-    # An arm pointing at the camera projects to almost nothing, and angles
-    # computed from a few pixels are noise. If the projected arm is shorter
-    # than this multiple of shoulder width, refuse to judge it rather than
-    # guess.
-    min_arm_len_frac: float = 0.55
-    head_rest_rise_max: float = 0.95
-    # RAISE_BOTH needs the wrists at least this multiple of the elbow gap apart.
-    both_up_spread_min: float = 1.0
-    # SINGLE_UP is refused while the other arm is this high and seen at least
-    # this confidently — both hands overhead is a stretch, not a flourish.
-    other_arm_overhead_max: float = 0.90
-    other_arm_overhead_visibility: float = 0.60
-    other_hand_rise_max: float = 0.60
-    other_hand_memory_frames: int = 4
-    other_hand_memory_s: float = 0.8
-    # Leg-raise guard: if any ankle or knee is this far above hip level
-    # (normalised frame fraction), all gesture detection is suppressed.
-    # Prevents feet-up-on-couch from triggering false snaps.
-    # 0.05 = 5% of frame height clearance above hip.
-    leg_raise_margin: float = 0.05
-    # Furniture filter: at least ONE shoulder must exceed this confidence
-    # (uses max, not average, so a person with one shoulder hidden by a blanket
-    # or turned side-on is not rejected). YOLO assigns high confidence to real
-    # body landmarks and near-zero to furniture false-detections. 0.35 rejects
-    # furniture without touching real people. Raise to 0.5 if still seeing table.
-    pose_visibility_min: float = 0.45
-    # Per-keypoint confidence below which one landmark (shoulder/wrist/elbow) is
-    # treated as not-visible. Drives per-side arm-raise detection so an occluded
-    # or mis-placed keypoint can't block a real raise on the other, visible arm.
-    keypoint_visibility_min: float = 0.30
-
-    # ── Hands (gesture classification) ───────────────────────────────────
-    # Advanced: override in settings.yaml if needed
-    # Run hand detection on a crop around the raised wrist instead of the
-    # full frame. At couch distance a hand is a few dozen pixels in the full
-    # frame and MediaPipe rarely finds it (snap_roll came back ~1 in 15
-    # fires); the crop makes the hand large enough to detect reliably.
-    hand_crop_enable: bool = True
 
     # ── Gesture thresholds ────────────────────────────────────────────────
     # Flip the image 180° (useful for cameras mounted upside-down).
     flip_image: bool = False
-    # ── The flourish ──────────────────────────────────────────────────────
-    # The gesture is Endora's: a theatrical arm sweep, up and usually
-    # straight back down — not a raised hand held still like a question in
-    # class. Requiring the sweep is also what makes the static false
-    # positives impossible by construction: an arm resting on an armrest,
-    # draped over a backrest or holding a phone sweeps at a rate of
-    # essentially zero, however much it resembles a raise geometrically.
-    # How much elevation the sweep must gain. A full sweep from hanging-down
-    # to straight-up is ~2.0; one starting from an armrest has ~0.7
-    # available. 0.60 admits both while rejecting a draped arm shifting
-    # position (~0.4). Lower if flourishes are missed, raise if a lazy arm
-    # movement triggers.
-    flourish_min_climb: float = 0.60
-    # …and how fast, in elevation units per second. A resting arm sits near
-    # 0, a deliberate flourish runs 2–3. 0.80 leaves room for an unhurried
-    # sweep without admitting slow drift.
-    flourish_min_rate: float = 0.80
-    flourish_max_rate: float = 4.00
-    flourish_require_progressive: bool = False
-    body_scale_min_ratio: float = 0.55
-    body_scale_min_samples: int = 5
-    body_scale_reject_run_max: int = 3
-
-    # Seconds a new arm state must be seen before being accepted.
-    # Lower = more responsive but may get single-frame false positives.
-    state_confirm_s: float = 0.20
-    # Seconds of contradictory frames before dropping a confirmed arm state.
-    # Higher = more stable mid-gesture but slower to release after arm down.
-    # 0.60 bridges YOLO pose-detection dropouts that occur when the arm is
-    # raised and temporarily changes the body silhouette.
-    state_release_s: float = 0.45
     # Seconds after SNAP that the arm must stay up to also fire HOLD.
     hold_duration_s: float = 3.0
-    # Seconds within which two SNAPs count as DOUBLE_SNAP instead of two SNAPs.
-    double_snap_window_s: float = 3.0
-    # Seconds held for CROSS_ARMS / T_POSE / RAISE_BOTH before firing.
-    sustain_s: float = 0.5
-    sustain_gap_s: float = 0.85
-    sustain_credit_ticks: float = 2.5
-    # A sustained-pose gesture fires ONCE per pose entry, then can't re-fire
-    # until the pose has been released for this many seconds. Stops sitting
-    # with crossed arms from re-firing CROSS_ARMS every cooldown (~100 fires
-    # in 20 minutes of TV-watching seen in live feedback before this).
-    sustained_rearm_s: float = 2.0
 
     # ── Per-gesture enable ────────────────────────────────────────────────
     # A gesture you never perform is not free: it still fires HA events, and
@@ -233,38 +107,12 @@ class Settings:
     gesture_t_pose_enable: bool = True
     gesture_raise_both_enable: bool = True
     gesture_folded_arms_enable: bool = True
-    folded_wrist_proximity: float = 0.80
-    folded_midline_max: float = 0.35
-    folded_chest_depth: float = 0.80
-    folded_resolution_min: float = 1.60
-    folded_visibility_min: float = 0.50
-    folded_extension_max: float = 0.85
-    folded_hands_gap_max: float = 0.50
-    folded_hands_gap_max_seated: float = 0.0
-    folded_standing_knee_drop: float = 0.80
-    folded_wrist_above_elbow_min: float = -0.03
-    folded_wrist_above_elbow_max: float = 0.40
-    folded_arm_span_max: float = 2.00
-    folded_lean_max_deg: float = 45.0
-    folded_recline_memory_s: float = 1.5
-    folded_require_nod: bool = True
+    # How far the head must dip while the arms are folded, in shoulder widths.
     folded_nod_min_dip: float = 0.20
-    folded_nod_hold_s: float = 1.5
-    folded_nod_hold_chest_slack: float = 0.15
-    folded_nod_arms_ratio_max: float = 0.0
-    folded_posture_visibility_min: float = 0.50
 
     # ── Fusion ────────────────────────────────────────────────────────────
     # Advanced: override in settings.yaml if needed
-    fusion_agreement_window_s: float = 1.0
     cooldown_s: float = 2.0
-    # Minimum seconds before a DIFFERENT gesture type may fire. Deliberately
-    # much shorter than cooldown_s: its only job is to stop the residual
-    # motion of one gesture immediately triggering another. Sharing the full
-    # cooldown_s meant a single spurious CROSS_ARMS swallowed a real SNAP for
-    # two seconds — after the chime had already played, which reads as "the
-    # sound fired but nothing happened".
-    cross_gesture_cooldown_s: float = 0.5
     single_camera_mode: bool = False
 
     # ── HA ────────────────────────────────────────────────────────────────
@@ -291,18 +139,12 @@ class Settings:
     # Output frame size of the dewarped image.
     dewarp_out_width: int = 1280
     dewarp_out_height: int = 480
-    # Fisheye circle centre in the input image (-1 = use frame geometric centre).
-    dewarp_cx: float = -1.0
-    dewarp_cy: float = -1.0
 
     # ── Low-light / night-vision enhancement ─────────────────────────────
     # CLAHE (Contrast Limited Adaptive Histogram Equalization) boosts local
     # contrast in dark/IR frames before MediaPipe inference.  Helps pose
     # detection in dim rooms without amplifying noise like a brightness boost.
     low_light_enhance: bool = False
-    # CLAHE clip limit — higher = stronger contrast boost, more noise risk.
-    # 2.0 is a safe default; try 3.0–4.0 for very dark scenes.
-    low_light_clip: float = 2.0
 
     # ── Chime (arm-up audio feedback) ────────────────────────────────────
     # Set True to play a short sound when an arm-up is detected.
@@ -386,6 +228,13 @@ class Settings:
         # so a field declared in the registry but missing from this
         # dataclass can no longer be silently dropped during coercion.
         hints = {k: f.type for k, f in REGISTRY_BY_KEY.items()}
+
+        # Say so, or a tuned value left in a file from when it was a setting
+        # would look as if it still applied.
+        ignored = sorted(k for k in data if k not in hints)
+        if ignored:
+            log.info("Ignoring %d names in the settings files that are not "
+                     "settings (any more): %s", len(ignored), ", ".join(ignored))
 
         coerced: dict = {}
         for k, v in data.items():

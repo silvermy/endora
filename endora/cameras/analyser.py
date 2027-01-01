@@ -124,6 +124,22 @@ _MOTION_REGION_MIN_CELLS = 12
 # question for ~1/16 of the cost.
 _BG_SUBTRACT_WIDTH = 320
 
+# Share of a wrist's check-patch that must read as foreground for the wrist to
+# count as moving. Lower admits subtler motion (under a blanket) but is slower
+# to flag a framed picture read as a person with a raised arm.
+_WRIST_FOREGROUND_MIN = 0.12
+
+# Motion gate: run YOLO when the mean pixel change over an 80x60 thumbnail
+# exceeds the first, or the share of it that changed appreciably exceeds the
+# second. The mean alone misses one person in a wide view: an arm moving shifts
+# it by 0.0016 and a whole person by 0.0115, both under the limit, so a gesture
+# never woke the detector. Sensor noise scores 0 on the second.
+_MOTION_MEAN_MIN = 0.015
+_MOTION_AREA_MIN = 0.002
+
+# CLAHE clip limit: higher boosts contrast more and amplifies more noise.
+_CLAHE_CLIP = 2.0
+
 # Person-pool constants
 _PERSON_MATCH_DIST = 0.30  # max centroid displacement (fraction of frame diagonal)
                              # to link a detection to an existing tracked person
@@ -1010,7 +1026,6 @@ class CameraAnalyser(threading.Thread):
 
         # CLAHE cache — object is expensive; recreate only when clip changes.
         self._clahe_obj = None
-        self._clahe_clip: float = -1.0
 
         # Optional test recorder (set by main.py when ENDORA_RECORD_TESTS=1)
         self._recorder = None
@@ -1054,80 +1069,21 @@ class CameraAnalyser(threading.Thread):
     def _make_person_entry(self, lm, centroid: tuple, now: float,
                            moved: bool = True) -> _PersonEntry:
         s = self.s
+        # Only what the user can change is passed; every other threshold is
+        # fixed as the default of its config class.
         arm_tracker = ArmTracker(ArmTrackerConfig(
             raise_elevation_min=float(getattr(s, 'raise_elevation_min', 0.85)),
-            arm_extension_min=float(getattr(s, 'arm_extension_min', 0.80)),
-            min_arm_len_frac=float(getattr(s, 'min_arm_len_frac', 0.55)),
-            head_rest_rise_max=float(getattr(s, 'head_rest_rise_max', 0.95)),
-            both_up_spread_min=float(getattr(s, 'both_up_spread_min', 1.0)),
-            other_arm_overhead_max=float(getattr(s, 'other_arm_overhead_max', 0.90)),
-            other_arm_overhead_visibility=float(
-                getattr(s, 'other_arm_overhead_visibility', 0.60)),
-            other_hand_rise_max=float(getattr(s, 'other_hand_rise_max', 0.60)),
-            other_hand_memory_frames=int(getattr(s, 'other_hand_memory_frames', 4)),
-            other_hand_memory_s=float(getattr(s, 'other_hand_memory_s', 0.8)),
-            pose_visibility_min=float(getattr(s, 'pose_visibility_min', 0.45)),
-            keypoint_visibility_min=float(getattr(s, 'keypoint_visibility_min', 0.30)),
-            leg_raise_margin=float(getattr(s, 'leg_raise_margin', 0.05)),
+            folded_nod_min_dip=float(getattr(s, 'folded_nod_min_dip', 0.20)),
             # Skip poses that are switched off entirely — they are tested
             # before the single-arm raise and would otherwise shadow it.
             detect_cross_arms=bool(getattr(s, 'gesture_cross_arms_enable', True)),
             detect_t_pose=bool(getattr(s, 'gesture_t_pose_enable', True)),
             detect_both_up=bool(getattr(s, 'gesture_raise_both_enable', True)),
             detect_folded_arms=bool(getattr(s, 'gesture_folded_arms_enable', True)),
-            folded_wrist_proximity=float(getattr(s, 'folded_wrist_proximity', 0.80)),
-            folded_midline_max=float(getattr(s, 'folded_midline_max', 0.35)),
-            folded_chest_depth=float(getattr(s, 'folded_chest_depth', 0.80)),
-            folded_resolution_min=float(getattr(s, 'folded_resolution_min', 1.60)),
-            folded_visibility_min=float(getattr(s, 'folded_visibility_min', 0.50)),
-            folded_extension_max=float(getattr(s, 'folded_extension_max', 0.85)),
-            folded_hands_gap_max=float(getattr(s, 'folded_hands_gap_max', 0.50)),
-            folded_hands_gap_max_seated=float(
-                getattr(s, 'folded_hands_gap_max_seated', 0.0)),
-            folded_standing_knee_drop=float(
-                getattr(s, 'folded_standing_knee_drop', 0.80)),
-            folded_wrist_above_elbow_min=float(
-                getattr(s, 'folded_wrist_above_elbow_min', -0.03)),
-            folded_wrist_above_elbow_max=float(
-                getattr(s, 'folded_wrist_above_elbow_max', 0.40)),
-            folded_arm_span_max=float(getattr(s, 'folded_arm_span_max', 2.00)),
-            body_scale_min_ratio=float(getattr(s, 'body_scale_min_ratio', 0.55)),
-            body_scale_min_samples=int(getattr(s, 'body_scale_min_samples', 5)),
-            body_scale_reject_run_max=int(
-                getattr(s, 'body_scale_reject_run_max', 3)),
-            folded_lean_max_deg=float(getattr(s, 'folded_lean_max_deg', 45.0)),
-            folded_recline_memory_s=float(
-                getattr(s, 'folded_recline_memory_s', 1.5)),
-            folded_posture_visibility_min=float(
-                getattr(s, 'folded_posture_visibility_min', 0.50)),
-            folded_nod_min_dip=float(getattr(s, 'folded_nod_min_dip', 0.20)),
-            folded_nod_hold_s=float(getattr(s, 'folded_nod_hold_s', 1.5)),
-            folded_nod_hold_chest_slack=float(
-                getattr(s, 'folded_nod_hold_chest_slack', 0.15)),
-            folded_nod_arms_ratio_max=float(
-                getattr(s, 'folded_nod_arms_ratio_max', 0.0)),
-            state_confirm_s=float(getattr(s, 'state_confirm_s', 0.20)),
-            state_release_s=float(getattr(s, 'state_release_s', 0.30)),
         ), recline_witness=self._recline_witness)
         state_machine = GestureStateMachine(StateMachineConfig(
             cooldown_s=float(getattr(s, 'cooldown_s', 2.0)),
-            cross_gesture_cooldown_s=float(
-                getattr(s, 'cross_gesture_cooldown_s', 0.5)),
             hold_duration_s=float(getattr(s, 'hold_duration_s', 3.0)),
-            double_snap_window_s=float(getattr(s, 'double_snap_window_s', 3.0)),
-            sustain_s=float(getattr(s, 'sustain_s', 0.5)),
-            folded_require_nod=bool(getattr(s, 'folded_require_nod', True)),
-            # sustain_gap_s was in Settings, in the registry and in
-            # /effective, but was never passed here — so it silently had no
-            # effect at all while the debug page reported it as live.
-            sustain_gap_s=float(getattr(s, 'sustain_gap_s', 0.85)),
-            sustain_credit_ticks=float(getattr(s, 'sustain_credit_ticks', 2.5)),
-            flourish_min_climb=float(getattr(s, 'flourish_min_climb', 0.60)),
-            flourish_min_rate=float(getattr(s, 'flourish_min_rate', 0.80)),
-            flourish_max_rate=float(getattr(s, 'flourish_max_rate', 4.00)),
-            flourish_require_progressive=bool(
-                getattr(s, 'flourish_require_progressive', True)),
-            sustained_rearm_s=float(getattr(s, 'sustained_rearm_s', 2.0)),
             enable_snap=bool(getattr(s, 'gesture_snap_enable', True)),
             enable_hold=bool(getattr(s, 'gesture_hold_enable', True)),
             enable_double_snap=bool(getattr(s, 'gesture_double_snap_enable', True)),
@@ -1444,8 +1400,6 @@ class CameraAnalyser(threading.Thread):
 
         if getattr(self.s, 'dewarp_enable', False):
             from cameras.dewarp import build_dewarp_maps, apply_dewarp
-            cx_raw = float(getattr(self.s, 'dewarp_cx', -1.0))
-            cy_raw = float(getattr(self.s, 'dewarp_cy', -1.0))
             dw = int(getattr(self.s, 'dewarp_out_width', 640))
             dh = int(getattr(self.s, 'dewarp_out_height', 480))
             fov = float(getattr(self.s, 'dewarp_fov', 180.0))
@@ -1453,14 +1407,12 @@ class CameraAnalyser(threading.Thread):
             tilt = float(getattr(self.s, 'dewarp_tilt', 20.0))
             roll = float(getattr(self.s, 'dewarp_roll', 0.0))
             vfov = float(getattr(self.s, 'dewarp_vfov', 75.0))
-            key = (w, h, dw, dh, fov, pan, tilt, roll, vfov, cx_raw, cy_raw)
+            key = (w, h, dw, dh, fov, pan, tilt, roll, vfov)
             if getattr(self, '_dewarp_key', None) != key:
                 self._dewarp_maps = build_dewarp_maps(
                     in_w=w, in_h=h, out_w=dw, out_h=dh,
                     fisheye_fov_deg=fov, pan_deg=pan, tilt_deg=tilt,
                     roll_deg=roll, vfov_deg=vfov,
-                    cx=None if cx_raw < 0 else cx_raw,
-                    cy=None if cy_raw < 0 else cy_raw,
                 )
                 self._dewarp_key = key
             frame = apply_dewarp(frame, *self._dewarp_maps)
@@ -1470,14 +1422,9 @@ class CameraAnalyser(threading.Thread):
             frame = cv2.rotate(frame, cv2.ROTATE_180)
             h, w = frame.shape[:2]
 
-        ct = float(getattr(self.s, 'frame_crop_top', 0))
         cb = float(getattr(self.s, 'frame_crop_bottom', 0))
-        cl = float(getattr(self.s, 'frame_crop_left', 0))
-        cr = float(getattr(self.s, 'frame_crop_right', 0))
-        y0, y1 = int(h * ct / 100), h - int(h * cb / 100)
-        x0, x1 = int(w * cl / 100), w - int(w * cr / 100)
-        if y0 > 0 or y1 < h or x0 > 0 or x1 < w:
-            frame = frame[y0:y1, x0:x1]
+        if cb > 0:
+            frame = frame[:h - int(h * cb / 100)]
 
         ph, pw = frame.shape[:2]
         return frame, pw, ph
@@ -1493,10 +1440,9 @@ class CameraAnalyser(threading.Thread):
         """
         if not getattr(self.s, 'low_light_enhance', False):
             return frame
-        clip = float(getattr(self.s, 'low_light_clip', 2.0))
-        if clip != self._clahe_clip:
-            self._clahe_obj = cv2.createCLAHE(clipLimit=clip, tileGridSize=(8, 8))
-            self._clahe_clip = clip
+        if self._clahe_obj is None:
+            self._clahe_obj = cv2.createCLAHE(clipLimit=_CLAHE_CLIP,
+                                              tileGridSize=(8, 8))
         lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
         l_ch, a_ch, b_ch = cv2.split(lab)
         l_ch = self._clahe_obj.apply(l_ch)
@@ -1534,10 +1480,6 @@ class CameraAnalyser(threading.Thread):
         # re-learns the static scene so it tolerates gradual lighting drift, but
         # anything that hasn't settled into the background yet reads as
         # foreground. detectShadows=False keeps the mask a clean 0/255.
-        # Object creation is cheap and unconditional; bg_subtract_enable is
-        # re-read every frame below (like every other live-tunable setting)
-        # so toggling it on the debug page takes effect immediately, with no
-        # add-on restart required.
         bg_subtractor = cv2.createBackgroundSubtractorMOG2(detectShadows=False)
         short_motion = _ShortTermMotion()
 
@@ -1598,22 +1540,18 @@ class CameraAnalyser(threading.Thread):
             # Sampled BEFORE CLAHE (below) — CLAHE's local-contrast boost can
             # amplify sensor noise in dim areas into something that looks like
             # motion, which would undermine the liveness check it feeds.
-            if getattr(self.s, 'bg_subtract_enable', True):
-                if pw > _BG_SUBTRACT_WIDTH:
-                    bg_in = cv2.resize(
-                        proc_frame,
-                        (_BG_SUBTRACT_WIDTH, max(1, ph * _BG_SUBTRACT_WIDTH // pw)),
-                        interpolation=cv2.INTER_AREA)
-                else:
-                    bg_in = proc_frame
-                fg_mask = bg_subtractor.apply(bg_in)
-                motion_mask = short_motion.update(bg_in, now)
-                self._quality.add_frame(bg_in)
+            if pw > _BG_SUBTRACT_WIDTH:
+                bg_in = cv2.resize(
+                    proc_frame,
+                    (_BG_SUBTRACT_WIDTH, max(1, ph * _BG_SUBTRACT_WIDTH // pw)),
+                    interpolation=cv2.INTER_AREA)
             else:
-                fg_mask = None
-                motion_mask = None
+                bg_in = proc_frame
+            fg_mask = bg_subtractor.apply(bg_in)
+            motion_mask = short_motion.update(bg_in, now)
+            self._quality.add_frame(bg_in)
             _t_stage = _stage_timer.mark("bgsub", _t_stage)
-            min_fg_frac = float(getattr(self.s, 'bg_subtract_min_foreground', 0.12))
+            min_fg_frac = _WRIST_FOREGROUND_MIN
             # Confirmed-human persons' positions, plus pids still inside
             # their own confirmation grace period (see _known_centroids),
             # exempt from the wrist-liveness check below (see
@@ -1632,8 +1570,8 @@ class CameraAnalyser(threading.Thread):
             #   • significant motion detected  (something is moving)
             #   • any arm already raised       (responsive snap detection)
             #   • heartbeat interval reached   (catch slow arm lifts)
-            mot_thresh = float(getattr(self.s, 'motion_threshold', 0.015))
-            area_min   = float(getattr(self.s, 'motion_area_min', 0.002))
+            mot_thresh = _MOTION_MEAN_MIN
+            area_min   = _MOTION_AREA_MIN
             max_skip   = int(getattr(self.s,   'yolo_max_skip',    12))
             # While somebody is tracked, sample as fast as the loop allows.
             # The gate exists to keep an empty room cheap; it was also
@@ -1688,13 +1626,7 @@ class CameraAnalyser(threading.Thread):
                 # Boxes are carried alongside the keypoints purely for the
                 # debug overlay; nothing in the gesture path reads them.
                 if getattr(self.s, 'crop_refine_enable', False):
-                    _cached_kps, _cached_boxes = model.infer_refined(
-                        proc_frame,
-                        margin=float(getattr(self.s, 'crop_refine_margin', 0.15)),
-                        max_persons=int(getattr(self.s, 'crop_refine_max_persons', 2)),
-                        min_box_frac=float(
-                            getattr(self.s, 'crop_refine_min_box_frac', 0.55)),
-                    )
+                    _cached_kps, _cached_boxes = model.infer_refined(proc_frame)
                 else:
                     _cached_kps, _cached_boxes = model.infer(proc_frame)
                 _frames_since_yolo = 0
@@ -1770,17 +1702,16 @@ class CameraAnalyser(threading.Thread):
                     # snap_roll is a ratio of intra-hand x-distances, so it is
                     # unaffected by the crop's translation/upscale.
                     hand_img = proc_frame
-                    if bool(getattr(self.s, 'hand_crop_enable', True)):
-                        up_entry = next(
-                            (e for e in self._persons.values()
-                             if e.last_arm_state == ArmState.SINGLE_UP
-                             and e.last_reading is not None),
-                            None)
-                        if up_entry is not None:
-                            crop = _crop_around_wrist(
-                                proc_frame, up_entry.last_reading, up_entry.last_lm)
-                            if crop is not None:
-                                hand_img = crop
+                    up_entry = next(
+                        (e for e in self._persons.values()
+                         if e.last_arm_state == ArmState.SINGLE_UP
+                         and e.last_reading is not None),
+                        None)
+                    if up_entry is not None:
+                        crop = _crop_around_wrist(
+                            proc_frame, up_entry.last_reading, up_entry.last_lm)
+                        if crop is not None:
+                            hand_img = crop
                     try:
                         flat_lm, _ = _hand_pipeline.get_landmarks_from_image(hand_img)
                         hand_lm = flat_lm
@@ -1869,9 +1800,9 @@ class CameraAnalyser(threading.Thread):
                     # minute that way, with no gesture behind it.
                     _sweeping = _sweep_meets_flourish(
                         reading,
-                        float(getattr(self.s, 'flourish_min_climb', 0.60)),
-                        float(getattr(self.s, 'flourish_min_rate', 0.80)),
-                        float(getattr(self.s, 'flourish_max_rate', 4.00)))
+                        entry.state_machine.c.flourish_min_climb,
+                        entry.state_machine.c.flourish_min_rate,
+                        entry.state_machine.c.flourish_max_rate)
                     if self._chime is not None:
                         if (_sweeping and not entry.chimed_this_sweep
                                 and entry.confirmed_human):

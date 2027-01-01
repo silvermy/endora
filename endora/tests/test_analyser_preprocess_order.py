@@ -20,13 +20,9 @@ from cameras.analyser import CameraAnalyser
 def _analyser(low_light_enhance: bool) -> CameraAnalyser:
     settings = MagicMock()
     settings.low_light_enhance = low_light_enhance
-    settings.low_light_clip = 2.0
     settings.dewarp_enable = False
     settings.flip_image = False
-    settings.frame_crop_top = 0
     settings.frame_crop_bottom = 0
-    settings.frame_crop_left = 0
-    settings.frame_crop_right = 0
     return CameraAnalyser(
         camera=MagicMock(), settings=settings, on_candidate=MagicMock(), label="test",
     )

@@ -28,45 +28,9 @@
       "name": "Pose inference resolution",
       "description": "480 (default) balances accuracy and CPU; 320 is fastest, 640 most detailed"
     },
-    "leg_raise_margin": {
-      "name": "Leg-raise suppression margin",
-      "description": "Suppress gestures when ankle/knee rises this far above hip (0=disable)"
-    },
-    "sustained_rearm_s": {
-      "name": "Pose re-arm time (s)",
-      "description": "CROSS_ARMS/T_POSE/RAISE_BOTH fire once per pose; the pose must be released this long to fire again (default 2.0)"
-    },
-    "hand_crop_enable": {
-      "name": "Hand detection crop",
-      "description": "Run hand detection on a crop around the raised wrist — much better at couch distance (default on)"
-    },
     "raise_elevation_min": {
       "name": "Arm raise angle",
       "description": "How far above horizontal an arm must point to count as raised (1.0 = straight up, 0.85 ~ 58 degrees). Works the same standing, sitting or lying down"
-    },
-    "arm_extension_min": {
-      "name": "Arm straightness",
-      "description": "How straight the arm must be (1.0 = fully extended, 0.71 = elbow at 90 degrees) — rejects a hand held at your face"
-    },
-    "min_arm_len_frac": {
-      "name": "Foreshortening guard",
-      "description": "Refuse to judge an arm pointing nearly at the camera, where its projection is too short to read (default 0.55)"
-    },
-    "head_rest_rise_max": {
-      "name": "Hand-on-head guard",
-      "description": "Reject a raise whose wrist is less than this many shoulder-widths above the shoulder — a hand resting on or behind your head (default 0.95, 0 = off)"
-    },
-    "flourish_min_climb": {
-      "name": "Flourish size",
-      "description": "How much the arm must climb during the sweep. A full down-to-up sweep is ~2.0; starting from an armrest, ~0.7 (default 0.60)"
-    },
-    "flourish_min_rate": {
-      "name": "Flourish speed",
-      "description": "How fast the sweep must be, in elevation per second. A resting arm is ~0, a deliberate flourish 2-3 (default 0.80)"
-    },
-    "cross_gesture_cooldown_s": {
-      "name": "Different-gesture cooldown (s)",
-      "description": "Minimum seconds before a DIFFERENT gesture type may fire. Short on purpose — the full cooldown still applies per gesture (default 0.5)"
     },
     "gesture_snap_enable": {
       "name": "Enable SNAP",
@@ -95,10 +59,6 @@
     "chime_debounce_s": {
       "name": "Chime debounce (s)",
       "description": "Minimum seconds between chimes. Must exceed the clip's length or one sound runs into the next — the bundled chime is 4.0 s (default 6.0)"
-    },
-    "motion_area_min": {
-      "name": "Motion sensitivity (area)",
-      "description": "Fraction of the frame that must change to count as motion. Catches a moving arm, which the frame-average test misses at room distance (default 0.002)"
     },
     "chime_volume": {
       "name": "Chime volume",
