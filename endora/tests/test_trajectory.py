@@ -198,9 +198,8 @@ def test_reclined_resting_wrist_still_counts_as_rise_evidence():
 
 
 # ── State-machine gates ──────────────────────────────────────────────────────
-# Configs mirror the production settings defaults (snap_sustain_s=0.2,
-# snap_forearm_min=0.06) rather than the StateMachineConfig dataclass
-# defaults, which are stricter.
+# Configs mirror the production settings defaults (snap_sustain_s=0.2)
+# rather than the StateMachineConfig dataclass defaults, which are stricter.
 
 def _machine(**overrides) -> GestureStateMachine:
     cfg = dict(snap_sustain_s=0.2, snap_elevation_min=0.70)

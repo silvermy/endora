@@ -63,7 +63,6 @@ REGISTRY: list[SettingField] = [
     # ── Frame ────────────────────────────────────────────────────────────
     SettingField("frame_width", int, 640, "Fallback frame width", group="Frame"),
     SettingField("frame_height", int, 640, "Fallback frame height", group="Frame"),
-    SettingField("frame_crop_pct", float, 100.0, "Legacy uniform crop percentage", group="Frame"),
     SettingField("frame_crop_top", float, 0.0, "% of frame to crop from top", group="Frame"),
     SettingField("frame_crop_bottom", float, 0.0, "% of frame to crop from bottom", group="Frame",
                   user_facing=True,
@@ -147,12 +146,6 @@ REGISTRY: list[SettingField] = [
                   "Min fraction of a wrist's check-patch that must be moving pixels to count as live",
                   group="Pose", user_facing=True,
                   ui=UIMeta("Ghost rejection", "slider", 0.0, 0.50, 0.01, "Gesture", order=4)),
-    SettingField("pose_min_detection_confidence", float, 0.3,
-                  "Minimum keypoint confidence for YOLO to count a landmark as visible", group="Pose"),
-    SettingField("pose_min_tracking_confidence", float, 0.3,
-                  "Deprecated — was MediaPipe tracking threshold", group="Pose", deprecated=True),
-    SettingField("pose_model_complexity", int, 2,
-                  "Deprecated — was MediaPipe model complexity (0/1/2)", group="Pose", deprecated=True),
     # ── Raise geometry (v1.9.121 rewrite) ────────────────────────────────
     # elevation = (shoulder_y - wrist_y) / |shoulder - wrist|, measured in
     # pixels: the sine of the arm's angle above horizontal. Dimensionless,
@@ -198,17 +191,6 @@ REGISTRY: list[SettingField] = [
                   "A one-arm raise also does not count while the other wrist is this many "
                   "shoulder widths above its shoulder — hands up in a wide V (0 = off)",
                   group="Pose"),
-    # Superseded by the two above — kept so existing settings files load,
-    # but no longer read by any code path.
-    SettingField("arm_above_head_tolerance", float, 0.15,
-                  "Deprecated — replaced by raise_elevation_min", group="Pose",
-                  deprecated=True),
-    SettingField("arm_above_head_tolerance_reclined", float, 0.38,
-                  "Deprecated — posture-specific thresholds are no longer needed",
-                  group="Pose", deprecated=True),
-    SettingField("body_upright_min", float, -0.50,
-                  "Deprecated — upright is reported for diagnostics only", group="Pose",
-                  deprecated=True),
     SettingField("leg_raise_margin", float, 0.05,
                   "Leg-raise guard: suppresses gestures if ankle/knee is this far above hip", group="Pose"),
     SettingField("pose_visibility_min", float, 0.45,
@@ -217,57 +199,23 @@ REGISTRY: list[SettingField] = [
                   ui=UIMeta("Min visibility", "slider", 0.05, 0.8, 0.01, "View", order=13)),
     SettingField("keypoint_visibility_min", float, 0.30,
                   "Per-keypoint confidence below which a landmark is treated as not-visible", group="Pose"),
-    SettingField("forearm_vertical_min", float, 0.10,
-                  "Deprecated — the forearm-vertical route is gone; elevation measures "
-                  "the whole arm", group="Pose", deprecated=True),
-    SettingField("forearm_route_min_margin", float, 0.10,
-                  "Deprecated — the forearm-vertical route is gone", group="Pose",
-                  deprecated=True),
-    SettingField("wrist_head_exclude_dist", float, 0.09,
-                  "Deprecated — a hand at the face now fails arm_extension_min",
-                  group="Pose", deprecated=True),
-    SettingField("body_scale_reference", float, 0.18,
-                  "Deprecated — thresholds are dimensionless or measured against the "
-                  "body itself, so there is nothing left to calibrate",
-                  group="Pose", deprecated=True),
 
     # ── Hands (gesture classification) ──────────────────────────────────
-    SettingField("hand_model_max_hands", int, 1, "Max hands for grlib/MediaPipe hand pipeline", group="Hands"),
     SettingField("hand_crop_enable", bool, True,
                   "Run hand detection on a crop around the raised wrist instead of the full "
                   "frame — makes snap_roll usable at couch distance",
                   group="Hands", user_facing=True),
-    SettingField("hand_min_detection_confidence", float, 0.1, "Hand model detection confidence", group="Hands"),
-    SettingField("hand_min_tracking_confidence", float, 0.1, "Hand model tracking confidence", group="Hands"),
-    SettingField("palm_orientation_threshold", float, 0.05, "Palm orientation threshold", group="Hands"),
 
     # ── Gesture thresholds ───────────────────────────────────────────────
     SettingField("flip_image", bool, False, "Rotate frame 180 degrees", group="Gesture", user_facing=True),
-    SettingField("mirror_camera", bool, False, "Reserved for future use", group="Gesture", user_facing=True),
     SettingField("snap_elevation_min", float, 0.70,
                   "Minimum arm elevation for SNAP/HOLD to fire — raise above "
                   "raise_elevation_min to demand a straighter-up arm for firing than "
                   "for showing 'arm up'", group="Gesture", user_facing=True,
                   ui=UIMeta("Snap angle", "slider", 0.30, 1.0, 0.01, "Gesture", order=1)),
-    SettingField("snap_forearm_min", float, 0.05,
-                  "Deprecated — replaced by snap_elevation_min", group="Gesture",
-                  deprecated=True),
-    SettingField("snap_elbow_min", float, 0.06,
-                  "Deprecated name for snap_forearm_min", group="Gesture", deprecated=True),
-    SettingField("wave_lateral_fraction", float, 0.10,
-                  "Deprecated — no longer used for classification", group="Gesture", deprecated=True),
-    SettingField("wave_velocity_threshold_px", float, 150.0,
-                  "Deprecated — no longer used for classification", group="Gesture", deprecated=True),
-    SettingField("wave_sustain_frames", int, 3, "Legacy wave-gesture sustain frame count", group="Gesture"),
-    SettingField("vertical_velocity_threshold_px", float, 20.0,
-                  "Vertical raise velocity threshold", group="Gesture"),
-    SettingField("vertical_sustain_frames", int, 1, "Vertical raise sustain frame count", group="Gesture"),
-    SettingField("fist_curl_threshold", float, 0.85, "Fist curl threshold", group="Gesture"),
-    SettingField("palm_twist_threshold", float, 0.40,
-                  "Minimum peak single-frame swing in 2D hand_roll to register a snap", group="Gesture"),
     SettingField("snap_roll_threshold", float, 0.0,
-                  "Absolute snap_roll magnitude that counts a raise as snap even below "
-                  "snap_forearm_min (0 = disabled; see settings.py for why)", group="Gesture"),
+                  "Absolute snap_roll magnitude that counts a raise as a snap on its own "
+                  "(0 = disabled; see settings.py for why)", group="Gesture"),
 
     # ── Hysteresis timing ────────────────────────────────────────────────
     SettingField("snap_sustain_s", float, 0.0,
@@ -306,12 +254,6 @@ REGISTRY: list[SettingField] = [
                   "An arm seen at or below this elevation within the rise window counts "
                   "as having started from a lowered position",
                   group="Hysteresis", user_facing=True),
-    SettingField("wrist_still_max_travel", float, 0.05,
-                  "Deprecated — replaced by wrist_still_max_travel_arm (arm-relative)",
-                  group="Hysteresis", deprecated=True),
-    SettingField("raise_travel_min", float, 0.08,
-                  "Deprecated — replaced by rise_elevation_delta", group="Hysteresis",
-                  deprecated=True),
     SettingField("state_confirm_s", float, 0.20,
                   "Seconds a new arm state must be seen before being accepted",
                   group="Hysteresis", user_facing=True),
@@ -405,11 +347,6 @@ REGISTRY: list[SettingField] = [
     SettingField("folded_wrist_above_elbow_max", float, 0.40,
                   "FOLDED_ARMS: highest the wrists may sit above the elbows — rejects "
                   "hands held up at the chest or face (0 = band off)",
-                  group="Gesture"),
-    SettingField("facing_shoulder_min", float, 0.45,
-                  "FOLDED_ARMS: minimum shoulder width as a fraction of torso length, "
-                  "below which the body is not square to the camera. In profile the "
-                  "wrists overlap in the image whatever the hands are doing",
                   group="Gesture"),
     SettingField("folded_arm_span_max", float, 2.00,
                   "FOLDED_ARMS: ceiling on arm span (upper arm + forearm) in shoulder "
@@ -576,7 +513,6 @@ REGISTRY: list[SettingField] = [
     # ── Misc ─────────────────────────────────────────────────────────────
     SettingField("log_level", str, "info", "Log verbosity", group="Misc", user_facing=True,
                   enum=("debug", "info", "warning", "error")),
-    SettingField("show_display", bool, False, "Show a local OpenCV debug window", group="Misc"),
     SettingField("debug_port", int, 0,
                   "MJPEG debug stream port (0 = disabled)", group="Misc", user_facing=True),
 
@@ -626,7 +562,7 @@ GESTURE_CRITICAL: list[str] = [
     "flourish_max_rate", "folded_visibility_min",
     "gesture_snap_enable", "gesture_cross_arms_enable",
     "gesture_t_pose_enable", "gesture_raise_both_enable",
-    "gesture_folded_arms_enable", "facing_shoulder_min",
+    "gesture_folded_arms_enable",
     "folded_wrist_proximity", "folded_midline_max",
     "folded_chest_depth", "folded_extension_max",
     "folded_wrist_above_elbow_min", "folded_wrist_above_elbow_max",

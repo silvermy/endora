@@ -83,10 +83,10 @@ def test_reset_overrides_deletes_file_and_reverts_settings(tmp_path, monkeypatch
 
     overrides_path = tmp_path / "data" / "runtime_overrides.yaml"
     overrides_path.parent.mkdir(parents=True, exist_ok=True)
-    overrides_path.write_text("snap_forearm_min: 0.09\ncooldown_s: 7\n")
+    overrides_path.write_text("raise_elevation_min: 0.66\ncooldown_s: 7\n")
     # Simulate a session where those overrides were live and one more slider
     # was touched but not yet saved.
-    ds._settings.snap_forearm_min = 0.09
+    ds._settings.raise_elevation_min = 0.66
     ds._settings.cooldown_s = 7.0
     assert ds._apply_setting("snap_sustain_s", "0.9")
 
@@ -97,7 +97,7 @@ def test_reset_overrides_deletes_file_and_reverts_settings(tmp_path, monkeypatch
     # including the touched-but-unsaved one, and the touched set is cleared
     # so a subsequent Save doesn't resurrect anything.
     defaults = Settings()
-    assert ds._settings.snap_forearm_min == defaults.snap_forearm_min
+    assert ds._settings.raise_elevation_min == defaults.raise_elevation_min
     assert ds._settings.cooldown_s == defaults.cooldown_s
     assert ds._settings.snap_sustain_s == defaults.snap_sustain_s
     assert ds._touched == set()

@@ -308,7 +308,7 @@ def test_turned_away_from_the_camera_is_excluded():
     # In profile the wrists overlap in the image whatever the hands are
     # doing, so the pose would otherwise be trivially satisfied. Rotation
     # foreshortens the shoulders while the torso keeps its length, which is
-    # exactly the ratio facing_shoulder_min measures.
+    # what folded_resolution_min picks up.
     assert _state(_pose(shoulder_w=SHOULDER_W * 0.35)) is not ArmState.FOLDED_ARMS
 
 

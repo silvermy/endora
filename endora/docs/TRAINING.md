@@ -102,11 +102,9 @@ df["label"].value_counts()
 - **`near_miss` reasons tell you exactly which gate blocked the gesture:**
   - `sustain=0.09s < 0.15s required` → the arm *was* a good raise but wasn't held
     long enough → lower **`snap_sustain_s`** (Stage 3).
-  - `forearm_dy=0.04 < 0.07 (min)` → the raise was too shallow / looked like a wave
-    → lower **`snap_forearm_min`**, or it's genuinely not a snap (Stage 3).
 - **A `false_negative` whose `recent_readings` are all `DOWN`** → the arm never
   reached `SINGLE_UP` → it's a Stage-2 problem (visibility, camera angle, or
-  `arm_above_head_tolerance`), not a Stage-3 timing problem.
+  `raise_elevation_min`), not a Stage-3 timing problem.
 - **Lots of `no_pose`** → Stage-1: YOLO isn't finding you (lighting, framing,
   occlusion, or model size — see §6).
 
@@ -118,12 +116,10 @@ Change one thing at a time, then re-test and re-gather feedback.
 
 | Symptom (from feedback) | Stage | Knob | Direction |
 |---|---|---|---|
-| `false_negative`, readings all `DOWN`, arm clearly up | 2 | `arm_above_head_tolerance` | ↓ (e.g. 0.10 → 0.05) |
-| Arm up but only from a high/angled camera (wrist near shoulder) | 2 | `forearm_vertical_min` | ↓ to allow the forearm-vertical shortcut |
+| `false_negative`, readings all `DOWN`, arm clearly up | 2 | `raise_elevation_min` | ↓ (e.g. 0.85 → 0.80) |
 | One shoulder hidden (couch/blanket) rejects you | 2 | `pose_visibility_min` / `keypoint_visibility_min` | ↓ slightly |
-| Reclined raises missed (lying down) | 2 | `arm_above_head_tolerance_reclined` | ↓ (raises reclined false-positive risk) |
+| Reclined raises missed (lying down) | 2 | `raise_elevation_min` | ↓ (raises hand-behind-head false-positive risk; one value for every posture) |
 | `near_miss: sustain … < … required`, good `forearm_dy` | 3 | `snap_sustain_s` | ↓ (e.g. 0.15 → 0.05) for fast snaps |
-| `near_miss: forearm_dy … < … (min)` | 3 | `snap_forearm_min` | ↓ toward 0.05 (raises wave→snap risk) |
 | HOLD fires too soon/late | 3 | `hold_duration_s` | adjust |
 | T-pose fires while raising both arms | 3 | `sustain_s` | ↑ toward 1.0 |
 | Gesture flickers / drops mid-hold | 3 | `state_release_s` | ↑ to bridge YOLO dropouts |

@@ -185,9 +185,9 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 | Problem | Fix |
 |---|---|
 | No skeleton / tracking furniture | Raise `pose_visibility_min` toward `0.5`; centre yourself with `dewarp_pan` |
-| Arm raise not detected | Lower `arm_above_head_tolerance` toward `0.10` |
-| Arm raise triggers too easily | Raise `arm_above_head_tolerance` toward `0.20` |
-| SNAP not firing | Lower `snap_forearm_min` toward `0.05`; watch `forearm_dy` in debug |
+| Arm raise not detected | Lower `raise_elevation_min` toward `0.75` — but a hand behind the head while reclining measures 0.70-0.83 |
+| Arm raise triggers too easily | Raise `raise_elevation_min` toward `0.90` |
+| SNAP not firing | Lower `flourish_min_climb` / `flourish_min_rate`; watch `sweep` in debug |
 | HOLD fires too soon / too late | Adjust `hold_duration_s` |
 | T-pose fires when raising both arms | Raise `sustain_s` toward `1.0` |
 | Cross-arms not detecting | Wrists need to be quite close to opposite shoulders; pose must be clean |
@@ -216,7 +216,6 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 | `log_level` | `info` | `debug` / `info` / `warning` / `error` |
 | `raise_elevation_min` | `0.85` | How far above horizontal an arm must point to count as raised (1.0 = straight up). Same value standing, sitting or lying down |
 | `arm_extension_min` | `0.80` | How straight the arm must be (1.0 = fully extended, 0.71 = elbow at 90°) |
-| `body_upright_min` | `-0.15` | Hip-shoulder gap to confirm upright (negative OK for fisheye) |
 | `pose_visibility_min` | `0.45` | Min landmark visibility to accept a pose (filters furniture) |
 | `head_rest_rise_max` | `0.95` | Reject a raise whose wrist rises less than this many shoulder-widths above its shoulder — a hand resting on or behind your head (`0` = off) |
 | `snap_elevation_min` | `0.70` | Minimum arm elevation for the gesture to fire |
@@ -232,7 +231,6 @@ Tune `dewarp_pan` until you are roughly centred in the debug stream.
 | `bg_subtract_min_foreground` | `0.12` | Min fraction of a wrist's check-patch that must be "moving" pixels to count as live |
 | `frame_crop_bottom` | `0` | % of frame to crop from bottom |
 | `flip_image` | `false` | Rotate frame 180° |
-| `mirror_camera` | `false` | Reserved for future use |
 | `low_light_enhance` | `false` | CLAHE contrast boost |
 | `chime_enable` | `false` | Play a sound on arm-up detection |
 | `chime_entity_id` | `""` | HA `media_player` entity to play chime on (e.g. `media_player.living_room`) |

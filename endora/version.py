@@ -1,3 +1,3 @@
 """Single source of truth for Endora's version."""
 
-__version__ = "1.9.222"
+__version__ = "1.9.223"

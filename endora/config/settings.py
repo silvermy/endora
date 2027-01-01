@@ -32,7 +32,6 @@ class Settings:
     # Advanced: override in settings.yaml if needed
     frame_width: int = 640
     frame_height: int = 640
-    frame_crop_pct: float = 100.0
     frame_crop_top: float = 0.0
     frame_crop_bottom: float = 0.0
     frame_crop_left: float = 0.0
@@ -124,13 +123,6 @@ class Settings:
     # foreground for that wrist to count as "moving". Lower = more permissive
     # (catches subtler motion, e.g. under a blanket) but slower to flag ghosts.
     bg_subtract_min_foreground: float = 0.12
-    # Minimum keypoint confidence for YOLO to count a landmark as visible.
-    pose_min_detection_confidence: float = 0.3
-    # Deprecated — no longer used (was MediaPipe tracking threshold).
-    pose_min_tracking_confidence: float = 0.3
-    # Deprecated — was MediaPipe model complexity (0/1/2).  Kept so old
-    # settings.yaml files don't cause load errors.
-    pose_model_complexity: int = 2
     # ── Raise geometry ────────────────────────────────────────────────────
     # elevation = (shoulder_y - wrist_y) / |shoulder - wrist|, computed in
     # PIXELS: the sine of the arm's angle above horizontal. 1.0 = straight
@@ -158,11 +150,6 @@ class Settings:
     other_hand_rise_max: float = 0.60
     other_hand_memory_frames: int = 4
     other_hand_memory_s: float = 0.8
-    # Deprecated — superseded by the settings above. Kept so existing
-    # settings files keep loading; no code reads them.
-    arm_above_head_tolerance: float = 0.15
-    arm_above_head_tolerance_reclined: float = 0.38
-    body_upright_min: float = -0.50
     # Leg-raise guard: if any ankle or knee is this far above hip level
     # (normalised frame fraction), all gesture detection is suppressed.
     # Prevents feet-up-on-couch from triggering false snaps.
@@ -178,17 +165,9 @@ class Settings:
     # treated as not-visible. Drives per-side arm-raise detection so an occluded
     # or mis-placed keypoint can't block a real raise on the other, visible arm.
     keypoint_visibility_min: float = 0.30
-    forearm_vertical_min: float = 0.10
-    forearm_route_min_margin: float = 0.10
-    wrist_head_exclude_dist: float = 0.09
-    body_scale_reference: float = 0.18
 
     # ── Hands (gesture classification) ───────────────────────────────────
     # Advanced: override in settings.yaml if needed
-    hand_model_max_hands: int = 1
-    hand_min_detection_confidence: float = 0.1   # low = faster first-frame detect
-    hand_min_tracking_confidence: float = 0.1
-    palm_orientation_threshold: float = 0.05
     # Run hand detection on a crop around the raised wrist instead of the
     # full frame. At couch distance a hand is a few dozen pixels in the full
     # frame and MediaPipe rarely finds it (snap_roll came back ~1 in 15
@@ -198,38 +177,14 @@ class Settings:
     # ── Gesture thresholds ────────────────────────────────────────────────
     # Flip the image 180° (useful for cameras mounted upside-down).
     flip_image: bool = False
-    # Flip gesture left/right (set True if the camera faces you and you have
-    # NOT already mirrored it in the camera's own app).
-    mirror_camera: bool = False
     # Minimum arm elevation for SNAP/HOLD to fire. The tracker already
     # applied raise_elevation_min to reach SINGLE_UP, so this only bites when
     # set higher — i.e. to demand a straighter-up arm for firing than for
     # showing "arm up" on the overlay.
     snap_elevation_min: float = 0.70
-    # Deprecated — the forearm-only test was replaced by whole-arm elevation.
-    snap_forearm_min: float = 0.05
-    # Deprecated name — kept so old settings.yaml files don't cause errors.
-    snap_elbow_min: float = 0.06
-    # wave_lateral_fraction: wrist offset from body midline as a fraction of
-    # frame width required to classify as wave (vs snap).
-    # Deprecated — no longer used for classification; snap_elbow_min is used.
-    wave_lateral_fraction: float = 0.10
-    # Deprecated — no longer used for classification; kept for backward compat
-    # so existing options.json/settings.yaml files don't cause load errors.
-    wave_velocity_threshold_px: float = 150.0
-    wave_sustain_frames: int = 3
     # Advanced: override in settings.yaml if needed
-    vertical_velocity_threshold_px: float = 20.0
-    vertical_sustain_frames: int = 1
-    fist_curl_threshold: float = 0.85
-    # Minimum peak single-frame swing in 2D hand_roll to register a snap.
-    # hand_roll = (index_mcp.x − pinky_mcp.x) / hand_width; ranges ±1.
-    # A full palm flip ≈ 0.8–1.2 swing.  0.40 catches deliberate snaps
-    # while ignoring small lateral sways.
-    palm_twist_threshold: float = 0.40
-    # Absolute snap_roll magnitude that lets a raise count as a snap even
-    # when forearm_dy is below snap_forearm_min (an OR-route in the state
-    # machine). 0.0 = disabled.
+    # Absolute snap_roll magnitude that lets a raise count as a snap on its
+    # own (an OR-route in the state machine). 0.0 = disabled.
     # Disabled by default since v1.9.115: the old roll formula returned
     # exactly ±1.0 for ANY detected hand, so once the wrist-crop (v1.9.114)
     # made hand detection reliable, this route degenerated into "hand
@@ -292,10 +247,6 @@ class Settings:
     # …or if it was seen at/below this elevation within the window, i.e. it
     # started from a normally lowered position.
     rise_start_elevation_max: float = 0.35
-    # Deprecated — replaced by the two settings above (which are measured
-    # against the arm rather than the frame).
-    wrist_still_max_travel: float = 0.05
-    raise_travel_min: float = 0.08
 
     # Seconds a new arm state must be seen before being accepted.
     # Lower = more responsive but may get single-frame false positives.
@@ -352,7 +303,6 @@ class Settings:
     folded_nod_hold_chest_slack: float = 0.15
     folded_nod_arms_ratio_max: float = 0.0
     folded_posture_visibility_min: float = 0.50
-    facing_shoulder_min: float = 0.45
 
     # ── Fusion ────────────────────────────────────────────────────────────
     # Advanced: override in settings.yaml if needed
@@ -426,7 +376,6 @@ class Settings:
     chime_debounce_s: float = 6.0
     # ── Misc ──────────────────────────────────────────────────────────────
     log_level: str = "info"
-    show_display: bool = False
     # Set to e.g. 8765 to enable MJPEG debug stream at http://homeassistant.local:8765/
     debug_port: int = 0
 

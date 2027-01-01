@@ -556,13 +556,6 @@ class ArmTrackerConfig:
     # once and then forever, because the median can never follow them. A
     # glitch lasts a frame or two; a real change persists, and says so.
     body_scale_reject_run_max: int = 3
-    # Shoulder width as a fraction of torso length, below which the person is
-    # not square to the camera. Facing matters here in a way it does not for
-    # a raised arm: in profile the two wrists overlap in the image whatever
-    # the hands are actually doing, so "hands together at the chest" becomes
-    # trivially true. Measured on a real seated frame from the target room:
-    # 0.81 square to the camera, and it collapses toward 0.2 in profile.
-    facing_shoulder_min: float = 0.45
     # ── Posture: sitting or standing, not reclining ───────────────────────
     # The generic `upright` flag asks only whether the torso is more vertical
     # than horizontal, i.e. it tolerates a 45 degree lean — and reclining into

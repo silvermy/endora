@@ -77,10 +77,6 @@ class StateMachineConfig:
     # this only bites when set higher — i.e. to demand a straighter-up arm
     # for firing than for merely showing "arm up" on the overlay.
     snap_elevation_min: float = 0.70
-    # Deprecated — the forearm-verticality test was replaced by elevation,
-    # which measures the whole arm rather than the forearm alone. Kept so
-    # old configs don't error.
-    snap_forearm_min: float = 0.10
     # How long after an emitted SNAP the arm must stay up for HOLD. Was 1.5:
     # in practice HOLD then followed almost every deliberate SNAP, a second
     # after it, which leaves no room to use it as its own gesture.
@@ -124,8 +120,7 @@ class StateMachineConfig:
     snap_sustain_frames: int = 1
 
     # grlib snap_roll threshold: if |reading.snap_roll| >= this value,
-    # snap fires even when forearm_dy is below snap_forearm_min.
-    # 0.0 = disabled (rely on forearm_dy only).
+    # that alone counts as a snap. 0.0 = disabled.
     snap_roll_threshold: float = 0.0
 
     # ── Flourish ──────────────────────────────────────────────────────────

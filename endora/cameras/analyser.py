@@ -1109,7 +1109,6 @@ class CameraAnalyser(threading.Thread):
                 getattr(s, 'folded_nod_hold_chest_slack', 0.15)),
             folded_nod_arms_ratio_max=float(
                 getattr(s, 'folded_nod_arms_ratio_max', 0.0)),
-            facing_shoulder_min=float(getattr(s, 'facing_shoulder_min', 0.45)),
             state_confirm_s=float(getattr(s, 'state_confirm_s', 0.20)),
             state_release_s=float(getattr(s, 'state_release_s', 0.30)),
             rise_elevation_delta=float(getattr(s, 'rise_elevation_delta', 0.35)),
