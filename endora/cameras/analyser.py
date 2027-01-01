@@ -1096,9 +1096,6 @@ class CameraAnalyser(threading.Thread):
             body_scale_reject_run_max=int(
                 getattr(s, 'body_scale_reject_run_max', 3)),
             folded_lean_max_deg=float(getattr(s, 'folded_lean_max_deg', 45.0)),
-            folded_knees_veto=bool(getattr(s, 'folded_knees_veto', False)),
-            folded_knee_above_hip_max=float(
-                getattr(s, 'folded_knee_above_hip_max', 0.15)),
             folded_recline_memory_s=float(
                 getattr(s, 'folded_recline_memory_s', 1.5)),
             folded_posture_visibility_min=float(
@@ -1111,15 +1108,11 @@ class CameraAnalyser(threading.Thread):
                 getattr(s, 'folded_nod_arms_ratio_max', 0.0)),
             state_confirm_s=float(getattr(s, 'state_confirm_s', 0.20)),
             state_release_s=float(getattr(s, 'state_release_s', 0.30)),
-            rise_elevation_delta=float(getattr(s, 'rise_elevation_delta', 0.35)),
-            rise_start_elevation_max=float(getattr(s, 'rise_start_elevation_max', 0.35)),
-            wrist_still_max_travel=float(getattr(s, 'wrist_still_max_travel_arm', 0.15)),
         ), recline_witness=self._recline_witness)
         state_machine = GestureStateMachine(StateMachineConfig(
             cooldown_s=float(getattr(s, 'cooldown_s', 2.0)),
             cross_gesture_cooldown_s=float(
                 getattr(s, 'cross_gesture_cooldown_s', 0.5)),
-            snap_elevation_min=float(getattr(s, 'snap_elevation_min', 0.70)),
             hold_duration_s=float(getattr(s, 'hold_duration_s', 3.0)),
             double_snap_window_s=float(getattr(s, 'double_snap_window_s', 3.0)),
             sustain_s=float(getattr(s, 'sustain_s', 0.5)),
@@ -1129,16 +1122,11 @@ class CameraAnalyser(threading.Thread):
             # effect at all while the debug page reported it as live.
             sustain_gap_s=float(getattr(s, 'sustain_gap_s', 0.85)),
             sustain_credit_ticks=float(getattr(s, 'sustain_credit_ticks', 2.5)),
-            snap_sustain_s=float(getattr(s, 'snap_sustain_s', 0.0)),
-            snap_roll_threshold=float(getattr(s, 'snap_roll_threshold', 0.0)),
-            snap_require_flourish=bool(getattr(s, 'snap_require_flourish', True)),
             flourish_min_climb=float(getattr(s, 'flourish_min_climb', 0.60)),
             flourish_min_rate=float(getattr(s, 'flourish_min_rate', 0.80)),
             flourish_max_rate=float(getattr(s, 'flourish_max_rate', 4.00)),
             flourish_require_progressive=bool(
                 getattr(s, 'flourish_require_progressive', True)),
-            snap_require_rise=bool(getattr(s, 'snap_require_rise', True)),
-            snap_require_still=bool(getattr(s, 'snap_require_still', False)),
             sustained_rearm_s=float(getattr(s, 'sustained_rearm_s', 2.0)),
             enable_snap=bool(getattr(s, 'gesture_snap_enable', True)),
             enable_hold=bool(getattr(s, 'gesture_hold_enable', True)),
@@ -1864,10 +1852,9 @@ class CameraAnalyser(threading.Thread):
                     if reading.state.name == 'SINGLE_UP':
                         log.debug(
                             "[%s] pid=%d SINGLE_UP elev=%.2f ext=%.2f "
-                            "sweep=%.2f@%.2f/s rose=%s still=%s",
+                            "sweep=%.2f@%.2f/s",
                             self.label, pid, reading.elevation, reading.extension,
-                            reading.sweep_climb, reading.sweep_rate,
-                            reading.rose_recently, reading.wrist_still)
+                            reading.sweep_climb, reading.sweep_rate)
                     # Chime as soon as a sweep meets the FULL flourish bar —
                     # a head start on speaker latency (an Echo is ~1-2s), so
                     # the sound lands with the gesture rather than after it.
@@ -2174,12 +2161,6 @@ def _draw_debug(frame, all_person_kps, hand_lm, reading, fired_gesture,
             (f"snap_roll:  {hand_str}", (255, 255, 255)),
             (f"upright: {reading.upright}", (255, 255, 255)),
         ]
-        if state_name == 'SINGLE_UP':
-            rose = getattr(reading, 'rose_recently', True)
-            still = getattr(reading, 'wrist_still', True)
-            color = (0, 255, 100) if (rose and still) else (0, 165, 255)
-            lines.append((f"rose: {'Y' if rose else 'N'} (+{getattr(reading, 'rise_delta', 0.0):.2f})"
-                          f"  still: {'Y' if still else 'N'}", color))
         if state_name == 'FOLDED_ARMS':
             nodded = getattr(reading, 'nodded', False)
             lines.append((f"nod: {'Y' if nodded else 'N'}"

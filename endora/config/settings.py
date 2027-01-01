@@ -177,36 +177,6 @@ class Settings:
     # ── Gesture thresholds ────────────────────────────────────────────────
     # Flip the image 180° (useful for cameras mounted upside-down).
     flip_image: bool = False
-    # Minimum arm elevation for SNAP/HOLD to fire. The tracker already
-    # applied raise_elevation_min to reach SINGLE_UP, so this only bites when
-    # set higher — i.e. to demand a straighter-up arm for firing than for
-    # showing "arm up" on the overlay.
-    snap_elevation_min: float = 0.70
-    # Advanced: override in settings.yaml if needed
-    # Absolute snap_roll magnitude that lets a raise count as a snap on its
-    # own (an OR-route in the state machine). 0.0 = disabled.
-    # Disabled by default since v1.9.115: the old roll formula returned
-    # exactly ±1.0 for ANY detected hand, so once the wrist-crop (v1.9.114)
-    # made hand detection reliable, this route degenerated into "hand
-    # visible while arm up ⇒ snap" and contributed to a false-positive
-    # burst. The formula is fixed now (|roll|≈1 palm-to-camera, ≈0 edge-on),
-    # but re-enable only after feedback.jsonl shows the new values actually
-    # separate real snaps from false fires.
-    snap_roll_threshold: float = 0.0
-
-    # ── Hysteresis timing ─────────────────────────────────────────────────
-    # Minimum time the arm must stay up before SNAP fires (seconds), measured
-    # from the first confirmed SINGLE_UP frame.  Filters out brief accidental
-    # raises; ArmTracker's state_confirm_s adds another 0.20s on top.
-    # Was a hold timer; with the flourish test the sweep itself is the
-    # evidence, so this defaults to 0 — SNAP fires at the top of the arc
-    # instead of waiting. Historical note: raised 0.10 -> 0.20 in v1.9.113 after feedback.jsonl showed a cluster of
-    # false SNAPs during a busy morning-routine window that forearm_dy/snap_roll
-    # couldn't separate from real fires — a moderate middle ground between this
-    # and the 0.50 default that v1.9.93 lowered specifically because real
-    # snaps were being missed at higher sustain values; watch near_miss entries
-    # for "sustain … < 0.20s required" if genuine snaps start getting dropped.
-    snap_sustain_s: float = 0.0
     # ── The flourish ──────────────────────────────────────────────────────
     # The gesture is Endora's: a theatrical arm sweep, up and usually
     # straight back down — not a raised hand held still like a question in
@@ -214,8 +184,6 @@ class Settings:
     # positives impossible by construction: an arm resting on an armrest,
     # draped over a backrest or holding a phone sweeps at a rate of
     # essentially zero, however much it resembles a raise geometrically.
-    # Turn this off to fall back to the older hold-style detection.
-    snap_require_flourish: bool = True
     # How much elevation the sweep must gain. A full sweep from hanging-down
     # to straight-up is ~2.0; one starting from an armrest has ~0.7
     # available. 0.60 admits both while rejecting a draped arm shifting
@@ -231,22 +199,6 @@ class Settings:
     body_scale_min_ratio: float = 0.55
     body_scale_min_samples: int = 5
     body_scale_reject_run_max: int = 3
-    # Legacy hold-style gates — used only when snap_require_flourish is off.
-    snap_require_rise: bool = True
-    snap_require_still: bool = False
-    # Max wrist travel during the stillness window, as a multiple of that
-    # arm's OWN length — so it means the same thing near or far from the
-    # camera. Raise toward 0.25 if deliberate raises with a wobbly hand get
-    # blocked; lower toward 0.10 if slow reaches still fire.
-    wrist_still_max_travel_arm: float = 0.15
-    # An arm counts as having risen if its elevation climbed by at least this
-    # much within the rise window, wherever it started. This is what lets a
-    # raise that begins with the arm already up (armrest, sofa backrest) fire
-    # at all — such an arm never reads low.
-    rise_elevation_delta: float = 0.35
-    # …or if it was seen at/below this elevation within the window, i.e. it
-    # started from a normally lowered position.
-    rise_start_elevation_max: float = 0.35
 
     # Seconds a new arm state must be seen before being accepted.
     # Lower = more responsive but may get single-frame false positives.
@@ -294,8 +246,6 @@ class Settings:
     folded_wrist_above_elbow_max: float = 0.40
     folded_arm_span_max: float = 2.00
     folded_lean_max_deg: float = 45.0
-    folded_knees_veto: bool = False
-    folded_knee_above_hip_max: float = 0.15
     folded_recline_memory_s: float = 1.5
     folded_require_nod: bool = True
     folded_nod_min_dip: float = 0.20

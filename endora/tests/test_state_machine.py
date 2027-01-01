@@ -32,12 +32,12 @@ def _vertical_up() -> ArmReading:
     )
 
 
-def _horizontal_up() -> ArmReading:
+def _up_without_sweep() -> ArmReading:
     return ArmReading(
         state=ArmState.SINGLE_UP,
         raised_side=Side.RIGHT,
         wrist_x=1000, wrist_y=300,
-        elevation=0.10, extension=0.95,
+        elevation=0.92, extension=0.95,
     )
 
 
@@ -50,42 +50,21 @@ def _state(s: ArmState) -> ArmReading:
 
 # ── SNAP ──────────────────────────────────────────────────────────────────────
 
-def test_snap_fires_after_snap_sustain_frames():
-    # snap_sustain_s only applies on the legacy hold-style path; with the
-    # flourish test the sweep is the evidence and SNAP fires at the top of
-    # the arc (see test_flourish.py).
-    # snap_sustain_s=0.05: first tick at 0.0 is too early, second at 0.1 fires
-    m = _machine(snap_sustain_s=0.05, snap_require_flourish=False)
-    assert m.tick(_vertical_up(), now=0.0) is None
-    assert m.tick(_vertical_up(), now=0.1) == Gesture.SNAP
-
-
 def test_snap_fires_immediately_with_default_config():
-    # snap_sustain_s=0.0: fires as soon as arm is vertical (ArmTracker hysteresis upstream)
-    m = _machine(snap_sustain_s=0.0)
+    m = _machine()
     assert m.tick(_vertical_up(), now=0.0) == Gesture.SNAP
 
 
-def test_snap_does_not_fire_for_non_vertical_arm():
-    m = _machine(snap_sustain_frames=2)
+def test_snap_does_not_fire_without_a_sweep():
+    m = _machine()
     for i in range(10):
-        assert m.tick(_horizontal_up(), now=i * 0.1) is None
-
-
-def test_snap_resets_on_arm_down():
-    m = _machine(snap_sustain_s=0.05, snap_require_flourish=False)
-    m.tick(_vertical_up(), now=0.0)  # frame 1 of 2
-    m.tick(_down(),        now=0.1)  # reset
-    assert m.tick(_vertical_up(), now=0.2) is None  # must start over
+        assert m.tick(_up_without_sweep(), now=i * 0.1) is None
 
 
 # ── HOLD ──────────────────────────────────────────────────────────────────────
 
 def test_hold_fires_after_snap_then_arm_stays_up():
-    m = _machine(snap_sustain_s=0.05, hold_duration_s=1.0, cooldown_s=0.1,
-                 snap_require_flourish=False)
-    # Fire snap at t=0.1 (sustain elapsed)
-    m.tick(_vertical_up(), now=0.0)
+    m = _machine(hold_duration_s=1.0, cooldown_s=0.1)
     assert m.tick(_vertical_up(), now=0.1) == Gesture.SNAP
     # Arm stays up. Cooldown is 0.1s, HOLD requires 1.0s past snap.
     for t in [0.3, 0.5, 0.8]:
@@ -95,7 +74,7 @@ def test_hold_fires_after_snap_then_arm_stays_up():
 
 
 def test_hold_does_not_fire_twice_per_raise():
-    m = _machine(snap_sustain_s=0.05, hold_duration_s=1.0, cooldown_s=0.1)
+    m = _machine(hold_duration_s=1.0, cooldown_s=0.1)
     m.tick(_vertical_up(), now=0.0)
     m.tick(_vertical_up(), now=0.1)  # SNAP
     m.tick(_vertical_up(), now=1.2)  # HOLD
@@ -107,7 +86,7 @@ def test_hold_does_not_fire_twice_per_raise():
 # ── DOUBLE_SNAP ───────────────────────────────────────────────────────────────
 
 def test_double_snap_fires_on_second_raise_within_window():
-    m = _machine(snap_sustain_s=0.0, cooldown_s=0.1, double_snap_window_s=3.0)
+    m = _machine(cooldown_s=0.1, double_snap_window_s=3.0)
     # First snap
     assert m.tick(_vertical_up(), now=0.0) == Gesture.SNAP
     # Lower arm
@@ -117,7 +96,7 @@ def test_double_snap_fires_on_second_raise_within_window():
 
 
 def test_double_snap_does_not_fire_outside_window():
-    m = _machine(snap_sustain_s=0.0, cooldown_s=0.1, double_snap_window_s=2.0)
+    m = _machine(cooldown_s=0.1, double_snap_window_s=2.0)
     assert m.tick(_vertical_up(), now=0.0) == Gesture.SNAP
     m.tick(_down(), now=0.5)
     # 3 seconds later > 2s window → just another SNAP
@@ -231,7 +210,7 @@ def test_a_snap_does_not_hold_a_deliberate_pose_hostage():
     already fixed in core/fusion.py, where a spurious CROSS_ARMS was
     swallowing a real SNAP for two seconds; the fix had not reached here.
     """
-    m = _machine(snap_sustain_s=0.0, sustain_s=0.5)
+    m = _machine(sustain_s=0.5)
     assert m.tick(_vertical_up(), now=0.0) == Gesture.SNAP
     fired = None
     for i in range(1, 40):
@@ -303,7 +282,7 @@ def test_the_credit_cap_follows_the_tick_rate():
 
 def test_cooldown_does_not_block_double_snap():
     """SINGLE_UP must not be cooldown-blocked — otherwise DOUBLE_SNAP can't fire."""
-    m = _machine(snap_sustain_s=0.0, cooldown_s=2.0, double_snap_window_s=3.0)
+    m = _machine(cooldown_s=2.0, double_snap_window_s=3.0)
     assert m.tick(_vertical_up(), now=0.0) == Gesture.SNAP
     m.tick(_down(), now=0.5)
     # Only 1.0s after first snap — cooldown is 2s but SNAP bypasses it
@@ -341,7 +320,7 @@ if __name__ == "__main__":
 # 1.5 s later its HOLD went to Home Assistant anyway.
 
 def _hold_after(withhold: bool):
-    m = _machine(snap_sustain_s=0.0, hold_duration_s=3.0)
+    m = _machine(hold_duration_s=3.0)
     fired = []
     g = m.tick(_vertical_up(), now=0.0)
     assert g == Gesture.SNAP

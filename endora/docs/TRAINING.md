@@ -39,7 +39,7 @@ gesture independently.
 **Mental model of the two key gates:**
 - **Stage 2 (ArmTracker)** decides *"is an arm up?"* — geometry + visibility.
 - **Stage 3 (StateMachine)** decides *"is this arm-up a deliberate gesture?"* —
-  verticality (`forearm_dy`) and time held (`snap_sustain_s`, `hold_duration_s`…).
+  verticality (`forearm_dy`) and sweep (`flourish_min_climb`, `flourish_min_rate`) and time held (`hold_duration_s`…).
 
 ---
 
@@ -100,8 +100,9 @@ df["label"].value_counts()
 - **`upright`**: `true` = sitting/standing confirmed; `false` = reclined **or**
   hips not visible (blanket/crop). The reclined path uses stricter thresholds.
 - **`near_miss` reasons tell you exactly which gate blocked the gesture:**
-  - `sustain=0.09s < 0.15s required` → the arm *was* a good raise but wasn't held
-    long enough → lower **`snap_sustain_s`** (Stage 3).
+  - `no_flourish: arm is up but did not sweep — climb=0.45 (need 0.60), rate=…` → the
+    arm *was* up but got there too slowly or from too high → lower
+    **`flourish_min_climb`** / **`flourish_min_rate`** (Stage 3).
 - **A `false_negative` whose `recent_readings` are all `DOWN`** → the arm never
   reached `SINGLE_UP` → it's a Stage-2 problem (visibility, camera angle, or
   `raise_elevation_min`), not a Stage-3 timing problem.
@@ -119,7 +120,7 @@ Change one thing at a time, then re-test and re-gather feedback.
 | `false_negative`, readings all `DOWN`, arm clearly up | 2 | `raise_elevation_min` | ↓ (e.g. 0.85 → 0.80) |
 | One shoulder hidden (couch/blanket) rejects you | 2 | `pose_visibility_min` / `keypoint_visibility_min` | ↓ slightly |
 | Reclined raises missed (lying down) | 2 | `raise_elevation_min` | ↓ (raises hand-behind-head false-positive risk; one value for every posture) |
-| `near_miss: sustain … < … required`, good `forearm_dy` | 3 | `snap_sustain_s` | ↓ (e.g. 0.15 → 0.05) for fast snaps |
+| `near_miss: no_flourish …`, a genuine raise | 3 | `flourish_min_climb` / `flourish_min_rate` | ↓ toward the climb and rate it reports |
 | HOLD fires too soon/late | 3 | `hold_duration_s` | adjust |
 | T-pose fires while raising both arms | 3 | `sustain_s` | ↑ toward 1.0 |
 | Gesture flickers / drops mid-hold | 3 | `state_release_s` | ↑ to bridge YOLO dropouts |
@@ -197,13 +198,15 @@ the pipeline is model-agnostic as long as it emits 17 COCO keypoints.
 
 ## 8. Worked example
 
-From a real session: many `near_miss` entries reading
-`sustain=0.085–0.115s < 0.15s required`, all with **good** `forearm_dy` (0.08–0.15).
+Suppose many `near_miss` entries read
+`no_flourish: arm is up but did not sweep — climb=0.52 (need 0.60), rate=1.10/s …`
+for raises you meant.
 
-- **Diagnosis:** the snaps were genuine (strong verticality) but *fast* — held
-  only ~0.1 s, under the 0.15 s sustain. A Stage-3 timing problem, not detection.
-- **Fix:** lower `snap_sustain_s` to ~0.05 via the debug page. Re-test → the
-  near-misses convert to `fired`.
-- **Lock it in:** with `ENDORA_RECORD_TESTS=1`, perform the fast snap, copy the
-  saved `.npz` into `tests/captures/`, commit. Now a future change that
-  re-introduces an over-long sustain fails the test.
+- **Diagnosis:** the arm was seen and was high enough, and it moved fast enough,
+  but it started from high up (an armrest) so it climbed too little. A Stage-3
+  problem, not detection.
+- **Fix:** lower `flourish_min_climb` to ~0.50. Re-test → the near-misses convert
+  to `fired`.
+- **Lock it in:** with `ENDORA_RECORD_TESTS=1`, perform the raise, copy the
+  saved `.npz` into `tests/captures/`, commit. Now a future change that asks for
+  too large a sweep fails the test.

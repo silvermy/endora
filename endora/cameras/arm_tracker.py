@@ -101,17 +101,6 @@ class ArmReading:
     # True when an arm is on its way up but not yet a confirmed raise — used
     # to fire the chime early to compensate for speaker latency.
     arm_rising: bool = False
-    # ── Trajectory evidence (SINGLE_UP only) ─────────────────────────────
-    #   rose_recently — this arm was seen low, or has climbed by
-    #     rise_elevation_delta, within raise_travel_window_s. Distinguishes
-    #     a deliberate lift from an arm that has simply been resting in a
-    #     raised-looking position (armrest, backrest, propped on a cushion).
-    #   wrist_still — the wrist has held position, so the arm is being HELD
-    #     up rather than passing through on the way to grab something.
-    rose_recently: bool = True
-    wrist_still: bool = True
-    # How much this arm's elevation has climbed within the rise window.
-    rise_delta: float = 0.0
     # ── Flourish (the actual gesture: a sweep, not a held pose) ───────────
     # sweep_climb — elevation gained since this arm's lowest point inside
     #   flourish_window_s. A full sweep from hanging-down to straight-up is
@@ -255,10 +244,8 @@ def _arm_metrics(shoulder: _Pt, elbow: _Pt, wrist: _Pt) -> Tuple[float, float, f
 
 @dataclass
 class _SideSample:
-    """One frame of one arm's state, for the trajectory checks."""
+    """One frame of one arm's state, for measuring its sweep."""
     ok: bool = False
-    x: float = 0.0
-    y: float = 0.0
     elevation: float = 0.0
 
 
@@ -581,26 +568,10 @@ class ArmTrackerConfig:
     # hold. It also decides what counts as a reclining sighting for
     # folded_recline_memory_s.
     folded_lean_max_deg: float = 45.0
-    # Knees above the hips means feet up — on a couch, a recliner, a bed.
-    # This is the single cleanest discriminator in the recorded data: every
-    # genuine capture has the knees at or below the hips (+0.02 to +1.51
-    # shoulder widths), and thirteen of the fourteen false fires have them
-    # above (-0.06 to -2.90). The threshold is deliberately slack rather than
-    # sitting at zero, because sitting with your knees up level with your
-    # hips is a normal chair posture and one genuine capture measured +0.02.
-    # Only applied when the knees are actually visible: legs out of frame is
-    # ordinary for someone seated close to the camera, and four of the eight
-    # genuine captures have knee confidence below 0.4.
-    #
-    # OFF by default since 2026-10-20 (folded_knees_veto). It was one of the
-    # few ways to keep a body lying on the couch out before the gesture
-    # needed a nod; lying down is now excluded by folded_lean_max_deg (lying
-    # measured 54-74 deg) and resting by the nod. Meanwhile it vetoed every
-    # Jeannie performed sitting upright with the feet up — knees 0.49-0.72
-    # shoulder widths above the hips — both directly and by marking the
-    # person "reclining" for folded_recline_memory_s.
-    folded_knees_veto: bool = False
-    folded_knee_above_hip_max: float = 0.15
+    # There is no matching rule for raised knees. One existed until 1.9.224:
+    # it vetoed every Jeannie performed sitting upright with the feet up
+    # (knees 0.49-0.72 shoulder widths above the hips). Lying down is
+    # excluded by the lean above, resting by the nod.
     # How long a confident sighting of a reclining body keeps suppressing the
     # gesture. See _note_posture for why a per-frame test is not enough and
     # for the measurements this sits between.
@@ -735,23 +706,6 @@ class ArmTrackerConfig:
     # still does not.
     state_release_s: float = 0.45
 
-    # ── Trajectory (rise / stillness evidence for SNAP) ───────────────────
-    raise_travel_window_s: float = 2.5
-    # An arm counts as having risen if it was seen at/below this elevation
-    # within the window (a normal lift starts from a low arm) …
-    rise_start_elevation_max: float = 0.35
-    # … OR if its elevation has climbed by at least this much within the
-    # window, wherever it started. The second route is what lets a raise
-    # that begins with the arm already up on an armrest or draped over the
-    # backrest fire at all — such an arm never reads low, so the first
-    # route alone would block it forever.
-    rise_elevation_delta: float = 0.35
-    # The wrist must stay within this multiple of its own arm length over
-    # wrist_still_window_s for the raise to count as held rather than in
-    # transit toward a phone, a glass or a blanket.
-    wrist_still_window_s: float = 0.30
-    wrist_still_max_travel: float = 0.15
-
     # ── Flourish ──────────────────────────────────────────────────────────
     # How far back to look for the bottom of the sweep. Must comfortably
     # outlast the whole lift PLUS the confirm/sustain delay before the raise
@@ -838,8 +792,7 @@ class ArmTracker:
 
     def _record(self, now: float, left: _SideSample, right: _SideSample) -> None:
         self._hist.append(_HistSample(t=now, left=left, right=right))
-        horizon = max(self.c.raise_travel_window_s,
-                      self.c.wrist_still_window_s) + 1.0
+        horizon = self.c.flourish_window_s + 1.0
         while self._hist and now - self._hist[0].t > horizon:
             self._hist.popleft()
 
@@ -912,49 +865,6 @@ class ArmTracker:
         progressive = any(band_lo < e < band_hi
                           for _ts, e in samples[low_i:peak_i + 1])
         return climb, climb / dt, progressive
-
-    def _rose_recently(self, side: Side, elevation: float,
-                       now: float) -> Tuple[bool, float]:
-        """Did this arm actually rise? Returns (rose, rise_delta).
-
-        Two independent routes, either of which suffices: the arm was seen
-        low at some point in the window, or its elevation has climbed by
-        rise_elevation_delta from its lowest point in the window. The second
-        route is essential — an arm resting on an armrest or backrest never
-        reads low, so requiring the first alone makes a genuine raise from
-        that position impossible.
-
-        A buffer that does not yet span the window (person just acquired)
-        returns True: only assert "did not rise" once there is enough
-        history to know. A pose that persists longer than the window loses
-        the benefit of the doubt.
-        """
-        window = self.c.raise_travel_window_s
-        lowest = None
-        for _t, sample in self._side_hist(side, now, window):
-            if lowest is None or sample.elevation < lowest:
-                lowest = sample.elevation
-        if lowest is None:
-            return True, 0.0
-        delta = elevation - lowest
-        if lowest <= self.c.rise_start_elevation_max or delta >= self.c.rise_elevation_delta:
-            return True, delta
-        covered = bool(self._hist) and (now - self._hist[0].t) >= window * 0.9
-        return (not covered), delta
-
-    def _wrist_still(self, side: Side, x: float, y: float,
-                     now: float, arm_len: float) -> bool:
-        """Has this wrist held position, relative to its own arm length?
-        A sparse/young buffer is permissive — during a real raise the buffer
-        fills at frame rate, so motion is observed whenever it exists.
-        """
-        if arm_len <= 1e-6:
-            return True
-        max_travel = self.c.wrist_still_max_travel * arm_len
-        for _t, sample in self._side_hist(side, now, self.c.wrist_still_window_s):
-            if _dist((x, y), (sample.x, sample.y)) > max_travel:
-                return False
-        return True
 
     def _arms_spread(self, lw, rw, le, re) -> bool:
         """Are both raised hands at least as far apart as the elbows (see
@@ -1197,8 +1107,7 @@ class ArmTracker:
 
     def _note_posture(self, now: Optional[float], sh_mid: _Pt,
                       hip_mid: Optional[_Pt], shoulder_w: float,
-                      lk: _Pt, rk: _Pt, hip_vis: float,
-                      knee_vis: float) -> None:
+                      hip_vis: float) -> None:
         """Remember the last moment this body was clearly seen reclining.
 
         A per-frame posture test is not enough on its own. On the recorded
@@ -1235,13 +1144,7 @@ class ArmTracker:
                    or math.degrees(math.atan2(abs(tdx), tdy))
                    > self.c.folded_lean_max_deg)
 
-        knees_up = False
-        if self.c.folded_knees_veto and knee_vis >= self.c.folded_posture_visibility_min:
-            knee_y = (lk[1] + rk[1]) / 2.0
-            knees_up = ((hip_mid[1] - knee_y) / shoulder_w
-                        > self.c.folded_knee_above_hip_max)
-
-        if leaning or knees_up:
+        if leaning:
             self._note_reclined(now)
 
     def _reclined_recently(self, now: Optional[float]) -> bool:
@@ -1249,15 +1152,8 @@ class ArmTracker:
             return False
         return (now - self._recline.at) <= self.c.folded_recline_memory_s
 
-    def _folded_posture_ok(self, sh_mid: _Pt, hip_mid: Optional[_Pt],
-                           shoulder_w: float, lk: _Pt, rk: _Pt,
-                           vis) -> bool:
-        return self._folded_posture_problem(sh_mid, hip_mid, shoulder_w,
-                                            lk, rk, vis) is None
-
     def _folded_posture_problem(self, sh_mid: _Pt, hip_mid: Optional[_Pt],
-                                shoulder_w: float, lk: _Pt, rk: _Pt,
-                                vis) -> Optional[str]:
+                                shoulder_w: float) -> Optional[str]:
         """Is this body sitting or standing, rather than lying down? None if
         so, otherwise what disqualified it, with the measured value.
 
@@ -1268,13 +1164,8 @@ class ArmTracker:
         flag does not exclude it — it only asks whether the torso is more
         vertical than horizontal, which a 40 degree recline satisfies.
 
-        Two independent measurements, either of which disqualifies:
-
-        * how far the torso leans off vertical, and
-        * whether the knees have come up above the hips.
-
-        See folded_lean_max_deg and folded_knee_above_hip_max for the
-        recorded distributions each threshold sits between.
+        So it measures how far the torso leans off vertical. See
+        folded_lean_max_deg for the recorded distributions it sits between.
         """
         # Torso lean. Required, not merely "not contradicted" — see
         # folded_lean_max_deg.
@@ -1288,16 +1179,6 @@ class ArmTracker:
         if lean > self.c.folded_lean_max_deg:
             return f"torso lean {lean:.0f} deg (max {self.c.folded_lean_max_deg:.0f})"
 
-        # Knees, when they can be seen at all — and only if asked to; see
-        # folded_knees_veto.
-        if (self.c.folded_knees_veto
-                and (vis(LEFT_KNEE) + vis(RIGHT_KNEE)) / 2.0 >= 0.20):
-            knee_y = (lk[1] + rk[1]) / 2.0
-            rise = (hip_mid[1] - knee_y) / shoulder_w   # +ve = knees above hips
-            if rise > self.c.folded_knee_above_hip_max:
-                return (f"knees {rise:.2f} shoulder widths above hips "
-                        f"(max {self.c.folded_knee_above_hip_max:.2f})")
-
         return None
 
     # ── Classification ────────────────────────────────────────────────────
@@ -1308,8 +1189,7 @@ class ArmTracker:
         """Classify pose landmarks into an ArmReading.
 
         Returns None if landmarks are missing or visibility is too low.
-        now=None (direct/unit-test calls) skips the trajectory checks —
-        rose_recently/wrist_still stay at their permissive defaults.
+        now=None (direct/unit-test calls) skips the sweep measurement.
         """
         if landmarks is None:
             return None
@@ -1390,8 +1270,7 @@ class ArmTracker:
         # air, not arms. Deliberately still frame-relative — a coarse
         # whole-body sanity check rather than a gesture measurement.
         lk, rk = px(LEFT_KNEE), px(RIGHT_KNEE)
-        self._note_posture(now, sh_mid, hip_mid, shoulder_w, lk, rk,
-                           hip_vis, (vis(LEFT_KNEE) + vis(RIGHT_KNEE)) / 2.0)
+        self._note_posture(now, sh_mid, hip_mid, shoulder_w, hip_vis)
         if (vis(LEFT_KNEE) + vis(RIGHT_KNEE)) / 2.0 >= 0.20:
             if (lk[1] + rk[1]) / 2.0 < sh_mid[1] - self.c.leg_raise_margin * frame_h:
                 return ArmReading(state=ArmState.DOWN, upright=bool(upright))
@@ -1413,8 +1292,8 @@ class ArmTracker:
         if now is not None:
             self._record(
                 now,
-                _SideSample(ok=l_ok, x=lw[0], y=lw[1], elevation=l_elev),
-                _SideSample(ok=r_ok, x=rw[0], y=rw[1], elevation=r_elev),
+                _SideSample(ok=l_ok, elevation=l_elev),
+                _SideSample(ok=r_ok, elevation=r_elev),
             )
 
         def _judgeable(arm_len: float) -> bool:
@@ -1534,7 +1413,7 @@ class ArmTracker:
                 facing = resolved
                 head_up = (sh_mid[1] - px(NOSE)[1]) > 0
                 posture = self._folded_posture_problem(sh_mid, hip_mid,
-                                                       shoulder_w, lk, rk, vis)
+                                                       shoulder_w)
                 reclined = self._reclined_recently(now)
                 folded_now = (hands_together and at_chest and bent and proportioned
                               and facing and head_up and not reclined
@@ -1697,11 +1576,8 @@ class ArmTracker:
                 elev, ext, arm_len = l_elev, l_ext, l_len
 
             if now is not None:
-                rose, rise_delta = self._rose_recently(side, elev, now)
-                still = self._wrist_still(side, wrist[0], wrist[1], now, arm_len)
                 climb, rate, progressive = self._sweep(side, elev, now)
             else:
-                rose, still, rise_delta = True, True, 0.0
                 climb, rate, progressive = 0.0, 0.0, False
 
             return ArmReading(
@@ -1714,9 +1590,6 @@ class ArmTracker:
                 arm_len_px=arm_len,
                 forearm_dy=(elbow[1] - wrist[1]) / frame_h,
                 upright=bool(upright),
-                rose_recently=rose,
-                wrist_still=still,
-                rise_delta=rise_delta,
                 sweep_climb=climb,
                 sweep_rate=rate,
                 sweep_progressive=progressive,

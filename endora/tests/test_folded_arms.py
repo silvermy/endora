@@ -186,14 +186,6 @@ def test_the_lean_limit_sits_between_sitting_and_lying():
         "54 — a threshold outside that gap drops real gestures or admits lying")
 
 
-def test_knees_above_the_hips_is_excluded_when_the_veto_is_on():
-    """Feet up on the couch. Before the nod was required this was the
-    cleanest signal in the recorded data: every genuine capture had the knees
-    at or below the hips, thirteen of fourteen false fires had them above."""
-    assert _state(_pose(knee_rise=1.0), folded_knees_veto=True) \
-        is not ArmState.FOLDED_ARMS
-
-
 def test_sitting_upright_with_the_feet_up_is_accepted():
     """The default since 2026-10-20: seated Jeannies with the feet up
     measured knees 0.49-0.72 shoulder widths above the hips and were all

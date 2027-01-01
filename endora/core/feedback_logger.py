@@ -71,9 +71,6 @@ def _snap(reading) -> dict:
         "elevation": round(float(getattr(reading, "elevation", 0.0)), 3),
         "extension": round(float(getattr(reading, "extension", 0.0)), 3),
         "arm_len_px": round(float(getattr(reading, "arm_len_px", 0.0)), 1),
-        "rose_recently": bool(getattr(reading, "rose_recently", True)),
-        "wrist_still": bool(getattr(reading, "wrist_still", True)),
-        "rise_delta": round(float(getattr(reading, "rise_delta", 0.0)), 3),
         "sweep_climb": round(float(getattr(reading, "sweep_climb", 0.0)), 3),
         "sweep_rate": round(float(getattr(reading, "sweep_rate", 0.0)), 3),
     }

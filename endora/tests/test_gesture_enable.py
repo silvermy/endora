@@ -13,7 +13,7 @@ from core.state_machine import Gesture, GestureStateMachine, StateMachineConfig
 
 
 def _m(**over):
-    cfg = dict(snap_sustain_s=0.0, sustain_s=0.5, cooldown_s=0.1)
+    cfg = dict(sustain_s=0.5, cooldown_s=0.1)
     cfg.update(over)
     return GestureStateMachine(StateMachineConfig(**cfg))
 

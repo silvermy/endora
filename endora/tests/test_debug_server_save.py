@@ -34,13 +34,13 @@ def test_save_only_persists_touched_and_preexisting_keys(tmp_path, monkeypatch):
 
     overrides_path = tmp_path / "data" / "runtime_overrides.yaml"
     overrides_path.parent.mkdir(parents=True, exist_ok=True)
-    overrides_path.write_text("raise_elevation_min: 0.66\nsnap_sustain_s: 0.2\n")
+    overrides_path.write_text("raise_elevation_min: 0.66\nhold_duration_s: 0.2\n")
     # In production settings.py loads runtime_overrides.yaml at startup, so
     # the in-memory values match the file. Mirror that here — Save re-
     # serializes pre-existing keys from the live settings object, and this
     # fixture's 0.66 deliberately differs from the current default.
     ds._settings.raise_elevation_min = 0.66
-    ds._settings.snap_sustain_s = 0.2
+    ds._settings.hold_duration_s = 0.2
 
     # Simulate the user only touching one unrelated slider this session.
     assert ds._apply_setting("cooldown_s", "3.0")
@@ -51,7 +51,7 @@ def test_save_only_persists_touched_and_preexisting_keys(tmp_path, monkeypatch):
     saved = overrides_path.read_text()
     assert "cooldown_s: 3" in saved
     assert "raise_elevation_min: 0.66" in saved
-    assert "snap_sustain_s: 0.2" in saved
+    assert "hold_duration_s: 0.2" in saved
     # low_light_enhance was never touched and never previously saved —
     # it must NOT be pinned just because Save was clicked.
     assert "low_light_enhance" not in saved
@@ -88,7 +88,7 @@ def test_reset_overrides_deletes_file_and_reverts_settings(tmp_path, monkeypatch
     # was touched but not yet saved.
     ds._settings.raise_elevation_min = 0.66
     ds._settings.cooldown_s = 7.0
-    assert ds._apply_setting("snap_sustain_s", "0.9")
+    assert ds._apply_setting("hold_duration_s", "0.9")
 
     ok, err = ds._reset_overrides()
     assert ok, err
@@ -99,7 +99,7 @@ def test_reset_overrides_deletes_file_and_reverts_settings(tmp_path, monkeypatch
     defaults = Settings()
     assert ds._settings.raise_elevation_min == defaults.raise_elevation_min
     assert ds._settings.cooldown_s == defaults.cooldown_s
-    assert ds._settings.snap_sustain_s == defaults.snap_sustain_s
+    assert ds._settings.hold_duration_s == defaults.hold_duration_s
     assert ds._touched == set()
 
 
@@ -148,7 +148,7 @@ def test_effective_settings_reports_source_per_key(tmp_path, monkeypatch):
     _redirect_data_dir(monkeypatch, tmp_path)
     data = tmp_path / "data"
     data.mkdir(parents=True, exist_ok=True)
-    (data / "runtime_overrides.yaml").write_text("snap_sustain_s: 0.9\n")
+    (data / "runtime_overrides.yaml").write_text("hold_duration_s: 0.9\n")
 
     monkeypatch.setattr(Settings, "HA_OPTIONS_PATH", Path("/nonexistent"), raising=False)
     import config.settings as cs
@@ -158,8 +158,8 @@ def test_effective_settings_reports_source_per_key(tmp_path, monkeypatch):
 
     ds._settings = Settings.load()
     rows = {r["key"]: r for r in ds._effective_settings()}
-    assert rows["snap_sustain_s"]["source"] == "runtime_overrides.yaml"
-    assert rows["snap_sustain_s"]["value"] == 0.9
+    assert rows["hold_duration_s"]["source"] == "runtime_overrides.yaml"
+    assert rows["hold_duration_s"]["value"] == 0.9
     # Something untouched must report as a shipped default.
     assert rows["raise_elevation_min"]["source"] == "default"
 

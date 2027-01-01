@@ -208,24 +208,8 @@ REGISTRY: list[SettingField] = [
 
     # ── Gesture thresholds ───────────────────────────────────────────────
     SettingField("flip_image", bool, False, "Rotate frame 180 degrees", group="Gesture", user_facing=True),
-    SettingField("snap_elevation_min", float, 0.70,
-                  "Minimum arm elevation for SNAP/HOLD to fire — raise above "
-                  "raise_elevation_min to demand a straighter-up arm for firing than "
-                  "for showing 'arm up'", group="Gesture", user_facing=True,
-                  ui=UIMeta("Snap angle", "slider", 0.30, 1.0, 0.01, "Gesture", order=1)),
-    SettingField("snap_roll_threshold", float, 0.0,
-                  "Absolute snap_roll magnitude that counts a raise as a snap on its own "
-                  "(0 = disabled; see settings.py for why)", group="Gesture"),
 
     # ── Hysteresis timing ────────────────────────────────────────────────
-    SettingField("snap_sustain_s", float, 0.0,
-                  "Seconds the arm must stay up before SNAP fires (0 with the flourish "
-                  "test, which fires at the top of the sweep)", group="Hysteresis", user_facing=True,
-                  ui=UIMeta("Snap hold time (s)", "slider", 0.0, 1.0, 0.05, "Gesture", order=2)),
-    SettingField("snap_require_flourish", bool, True,
-                  "Fire on the arm SWEEP (Endora's flourish) rather than on a raised arm "
-                  "held still — also makes resting-arm false positives impossible",
-                  group="Hysteresis", user_facing=True),
     SettingField("flourish_min_climb", float, 0.60,
                   "How much elevation the sweep must gain (full down-to-up sweep is ~2.0; "
                   "starting from an armrest, ~0.7)",
@@ -233,26 +217,6 @@ REGISTRY: list[SettingField] = [
     SettingField("flourish_min_rate", float, 0.80,
                   "How fast the sweep must be, in elevation units per second "
                   "(a resting arm is ~0, a deliberate flourish 2-3)",
-                  group="Hysteresis", user_facing=True),
-    SettingField("snap_require_rise", bool, True,
-                  "Legacy hold-style gate (only when snap_require_flourish is off): "
-                  "require the arm to have risen recently",
-                  group="Hysteresis", user_facing=True),
-    SettingField("snap_require_still", bool, False,
-                  "Legacy hold-style gate (only when snap_require_flourish is off): "
-                  "require the raised wrist to hold still. Off by default — a flourish "
-                  "never holds still",
-                  group="Hysteresis", user_facing=True),
-    SettingField("wrist_still_max_travel_arm", float, 0.15,
-                  "Max wrist travel during the stillness window, as a multiple of that "
-                  "arm's own length", group="Hysteresis", user_facing=True),
-    SettingField("rise_elevation_delta", float, 0.35,
-                  "How much an arm's elevation must climb to count as a deliberate lift "
-                  "when it starts already raised (armrest/backrest)",
-                  group="Hysteresis", user_facing=True),
-    SettingField("rise_start_elevation_max", float, 0.35,
-                  "An arm seen at or below this elevation within the rise window counts "
-                  "as having started from a lowered position",
                   group="Hysteresis", user_facing=True),
     SettingField("state_confirm_s", float, 0.20,
                   "Seconds a new arm state must be seen before being accepted",
@@ -364,20 +328,6 @@ REGISTRY: list[SettingField] = [
                   "from resting, so this only has to exclude lying down",
                   group="Gesture",
                   ui=UIMeta("Max lean (°)", "slider", 15, 75, 1, "Jeannie", order=15)),
-    SettingField("folded_knees_veto", bool, False,
-                  "FOLDED_ARMS: treat knees above the hips (feet up) as reclining and "
-                  "refuse the pose. Off by default: it blocked Jeannie performed sitting "
-                  "with the feet up, and lying down is excluded by the lean limit and "
-                  "resting by the nod",
-                  group="Gesture",
-                  ui=UIMeta("Jeannie: feet up = reclining", "toggle", order=3,
-                               description="Refuse the fold when the knees are above the hips")),
-    SettingField("folded_knee_above_hip_max", float, 0.15,
-                  "FOLDED_ARMS: how far the knees may rise above the hips, in shoulder "
-                  "widths, before the pose is read as feet-up rather than seated. "
-                  "Ignored when the knees are not visible — legs out of frame is normal "
-                  "for someone sitting close to the camera",
-                  group="Gesture"),
     SettingField("folded_recline_memory_s", float, 1.5,
                   "FOLDED_ARMS: for how long a confident sighting of a reclining body "
                   "keeps suppressing the gesture. The pose model alternates between a "
@@ -557,8 +507,7 @@ GESTURE_CRITICAL: list[str] = [
     "raise_elevation_min", "arm_extension_min", "min_arm_len_frac",
     "head_rest_rise_max", "both_up_spread_min",
     "other_arm_overhead_max", "other_arm_overhead_visibility", "other_hand_rise_max",
-    "snap_elevation_min", "snap_sustain_s",
-    "snap_require_flourish", "flourish_min_climb", "flourish_min_rate",
+    "flourish_min_climb", "flourish_min_rate",
     "flourish_max_rate", "folded_visibility_min",
     "gesture_snap_enable", "gesture_cross_arms_enable",
     "gesture_t_pose_enable", "gesture_raise_both_enable",
@@ -570,7 +519,7 @@ GESTURE_CRITICAL: list[str] = [
     "folded_standing_knee_drop", "other_hand_memory_frames", "other_hand_memory_s",
     "folded_resolution_min", "sustain_gap_s",
     "sustain_credit_ticks",
-    "folded_lean_max_deg", "folded_knees_veto", "folded_knee_above_hip_max",
+    "folded_lean_max_deg",
     "folded_arm_span_max", "body_scale_min_ratio",
     "folded_recline_memory_s", "folded_posture_visibility_min",
     "folded_require_nod", "folded_nod_min_dip", "folded_nod_arms_ratio_max",
@@ -584,9 +533,6 @@ GESTURE_CRITICAL: list[str] = [
     "gesture_hold_enable", "hold_duration_s",
     "gesture_double_snap_enable", "double_snap_window_s",
     "cross_gesture_cooldown_s",
-    "snap_require_rise", "snap_require_still",
-    "rise_elevation_delta", "rise_start_elevation_max",
-    "wrist_still_max_travel_arm",
     "state_confirm_s", "state_release_s", "cooldown_s", "sustained_rearm_s",
     "pose_visibility_min", "keypoint_visibility_min",
     # The pose sample rate ceiling (see _StageTimer): a sweep is only

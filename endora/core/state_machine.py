@@ -7,8 +7,9 @@ with the current ArmReading; the machine returns a Gesture to fire or None.
 
 Design:
 - Each gesture has explicit entry/exit conditions, not scattered flags.
-- SNAP is delayed by snap_sustain_s so concurrent gestures
-  (BOTH_UP, T_POSE, CROSS_ARMS) can supersede it.
+- SNAP fires at the top of an arm sweep, once per raise. ArmTracker decides
+  what counts as a raised arm (raise_elevation_min); this layer only asks
+  whether the arm swept there.
 
 Cooldowns: this layer keeps ONE, the global gate on sustained poses, and its
 only job is to stop the residual motion of a gesture immediately reading as a
@@ -72,11 +73,6 @@ class StateMachineConfig:
     # already fixed one layer up, where a spurious CROSS_ARMS was swallowing
     # a real SNAP for two seconds; the fix never reached here.
     cross_gesture_cooldown_s: float = 0.5
-    # Minimum arm elevation for a raise to count as SNAP/HOLD. The tracker
-    # has already applied its own raise_elevation_min to reach SINGLE_UP, so
-    # this only bites when set higher — i.e. to demand a straighter-up arm
-    # for firing than for merely showing "arm up" on the overlay.
-    snap_elevation_min: float = 0.70
     # How long after an emitted SNAP the arm must stay up for HOLD. Was 1.5:
     # in practice HOLD then followed almost every deliberate SNAP, a second
     # after it, which leaves no room to use it as its own gesture.
@@ -109,20 +105,6 @@ class StateMachineConfig:
     # interval and needs no configured frame rate — see _tick_dt.
     sustain_credit_ticks: float = 2.5
 
-    # Minimum time the arm must be held up before SNAP fires, measured from
-    # the first confirmed SINGLE_UP frame.  ArmTracker already adds state_confirm_s
-    # (0.20s) before we see SINGLE_UP, so total intentional-raise time is
-    # state_confirm_s + snap_sustain_s.  0.50s filters out casual/accidental
-    # arm movements while remaining instant for deliberate raises.
-    snap_sustain_s: float = 0.50
-
-    # Deprecated — replaced by snap_sustain_s.  Kept so old configs don't error.
-    snap_sustain_frames: int = 1
-
-    # grlib snap_roll threshold: if |reading.snap_roll| >= this value,
-    # that alone counts as a snap. 0.0 = disabled.
-    snap_roll_threshold: float = 0.0
-
     # ── Flourish ──────────────────────────────────────────────────────────
     # The gesture is a theatrical arm sweep — up and (usually) straight back
     # down — not a raised hand held still. Requiring the sweep instead of a
@@ -130,7 +112,6 @@ class StateMachineConfig:
     # construction: an arm resting on an armrest, draped over a backrest, or
     # holding a phone produces a sweep rate of essentially zero, however
     # much it resembles a raise geometrically.
-    snap_require_flourish: bool = True
     # Elevation the arm must gain (see ArmReading.sweep_climb). 0.60 admits a
     # flourish that starts from an armrest (~0.7 available) while rejecting a
     # draped arm merely shifting position (~0.4).
@@ -177,11 +158,6 @@ class StateMachineConfig:
     # before it can honestly be turned on.
     flourish_require_progressive: bool = False
 
-    # Legacy hold-style gating, used only when snap_require_flourish is off:
-    # require the arm to have risen, and to be held still, before firing.
-    snap_require_rise: bool = True
-    snap_require_still: bool = False
-
     # A sustained-pose gesture (CROSS_ARMS / T_POSE / RAISE_BOTH) fires once
     # per pose entry and then latches: it cannot re-fire until the pose has
     # been ABSENT for this many seconds. Without the latch, sitting with
@@ -218,17 +194,16 @@ class _RaiseState:
     hold_fired:    bool  = False
     snap_fired_at: float = 0.0
     up_frames:     int   = 0
-    entered_at:    float = 0.0   # monotonic time of first SINGLE_UP frame
     # Latched once a qualifying sweep is seen during THIS raise. The sweep
     # only qualifies transiently — for the moments around the top of the
     # arc — so requiring it to coincide with every other condition made
     # firing a matter of timing luck. Remembering it makes the question
     # "did this raise arrive on a flourish", which is what we actually mean.
     flourish_seen: bool  = False
-    # Trajectory-gate near-miss reasons already logged for this raise — these
-    # gates can stay blocked for minutes (hand propped against head), and
-    # logging them per-frame would flood feedback.jsonl.
-    gates_logged:  set   = field(default_factory=set)
+    # Whether the missing sweep was already reported for this raise: an arm
+    # can stay up for minutes (hand propped against head), and logging it
+    # per frame would flood feedback.jsonl.
+    no_sweep_logged: bool = False
 
 
 @dataclass
@@ -416,91 +391,40 @@ class GestureStateMachine:
     def _tick_single_up(self, reading: ArmReading, now: float) -> Optional[Gesture]:
         r = self._raise
         r.up_frames += 1
-        if r.up_frames == 1:
-            r.entered_at = now  # record when this raise began
 
-        # Elevation is dimensionless (sine of the arm's angle above the
-        # horizon), so no per-person scaling is needed or possible here.
-        arm_vertical = reading.elevation >= self.c.snap_elevation_min
-        roll_snap = (
-            self.c.snap_roll_threshold > 0
-            and abs(reading.snap_roll) >= self.c.snap_roll_threshold
-        )
-        snap_condition = arm_vertical or roll_snap
-        # Motion evidence. The flourish test asks "did this arm just sweep up
-        # fast?", which is the gesture itself; the legacy path asks the
-        # weaker "did it rise, and is it being held?".
-        if self.c.snap_require_flourish:
-            if (reading.sweep_climb >= self.c.flourish_min_climb
-                    and self.c.flourish_min_rate <= reading.sweep_rate
-                        <= self.c.flourish_max_rate
-                    and (reading.sweep_progressive
-                         or not self.c.flourish_require_progressive)):
-                r.flourish_seen = True
-            gate_ok = r.flourish_seen
-            rise_ok = still_ok = True
-            # The sweep IS the evidence that this was deliberate, which is
-            # the whole job snap_sustain_s used to do — so don't charge for
-            # it twice. Requiring both also meant the sustain window had to
-            # elapse while the sweep still qualified, and when it didn't the
-            # gesture fired seconds late or not at all.
-            sustain_needed = 0.0
-        else:
-            rise_ok  = (not self.c.snap_require_rise) or reading.rose_recently
-            still_ok = (not self.c.snap_require_still) or reading.wrist_still
-            gate_ok = rise_ok and still_ok
-            sustain_needed = self.c.snap_sustain_s
+        # SINGLE_UP already means the arm is up: the tracker applied
+        # raise_elevation_min. What is left to ask is whether it swept there
+        # fast, which is the gesture itself.
+        if (reading.sweep_climb >= self.c.flourish_min_climb
+                and self.c.flourish_min_rate <= reading.sweep_rate
+                    <= self.c.flourish_max_rate
+                and (reading.sweep_progressive
+                     or not self.c.flourish_require_progressive)):
+            r.flourish_seen = True
 
-        # HOLD: arm still vertical, a raise gesture already EMITTED, enough
-        # time passed. See _RaiseState.snap_emitted for why not snap_fired.
-        if (r.snap_emitted and not r.hold_fired and snap_condition
+        # HOLD: arm still up, a raise gesture already EMITTED, enough time
+        # passed. See _RaiseState.snap_emitted for why not snap_fired.
+        if (r.snap_emitted and not r.hold_fired
                 and (now - r.snap_fired_at) >= self.c.hold_duration_s):
             r.hold_fired = True
             return self._fire(Gesture.HOLD, now)
 
-        # SNAP: arm has been held up long enough (time-based, rate-independent)
-        if (not r.snap_fired and snap_condition and gate_ok
-                and (now - r.entered_at) >= sustain_needed):
+        if r.flourish_seen and not r.snap_fired:
             return self._fire_snap(now)
 
-        # Near-miss: arm is up but snap condition not met — log for tuning.
-        if not r.snap_fired and r.up_frames > 1:
-            if not snap_condition:
-                reason = (f"elevation={reading.elevation:.2f} < "
-                          f"{self.c.snap_elevation_min:.2f} (min),"
-                          f" extension={reading.extension:.2f},"
-                          f" snap_roll={reading.snap_roll:.3f}")
-                self._near_miss("SNAP", reason, reading)
-            elif not gate_ok:
-                if self.c.snap_require_flourish:
-                    if "no_flourish" not in r.gates_logged:
-                        r.gates_logged.add("no_flourish")
-                        self._near_miss(
-                            "SNAP",
-                            f"no_flourish: arm is up but did not sweep — "
-                            f"climb={reading.sweep_climb:.2f} "
-                            f"(need {self.c.flourish_min_climb:.2f}), "
-                            f"rate={reading.sweep_rate:.2f}/s "
-                            f"(need {self.c.flourish_min_rate:.2f}"
-                            f"-{self.c.flourish_max_rate:.2f}), "
-                            f"progressive={reading.sweep_progressive}",
-                            reading)
-                elif not rise_ok:
-                    if "no_rise" not in r.gates_logged:
-                        r.gates_logged.add("no_rise")
-                        self._near_miss(
-                            "SNAP",
-                            f"no_rise: no lift seen — elevation climbed only "
-                            f"{reading.rise_delta:.2f} and the arm was never low",
-                            reading)
-                elif "wrist_moving" not in r.gates_logged:
-                    r.gates_logged.add("wrist_moving")
-                    self._near_miss(
-                        "SNAP", "wrist_moving: wrist not held still", reading)
-            elif (now - r.entered_at) < sustain_needed:
-                held = now - r.entered_at
-                reason = f"sustain={held:.3f}s < {self.c.snap_sustain_s}s required"
-                self._near_miss("SNAP", reason, reading)
+        # Near-miss: the arm is up but did not sweep — log for tuning.
+        if not r.snap_fired and r.up_frames > 1 and not r.no_sweep_logged:
+            r.no_sweep_logged = True
+            self._near_miss(
+                "SNAP",
+                f"no_flourish: arm is up but did not sweep — "
+                f"climb={reading.sweep_climb:.2f} "
+                f"(need {self.c.flourish_min_climb:.2f}), "
+                f"rate={reading.sweep_rate:.2f}/s "
+                f"(need {self.c.flourish_min_rate:.2f}"
+                f"-{self.c.flourish_max_rate:.2f}), "
+                f"progressive={reading.sweep_progressive}",
+                reading)
 
         return None
 

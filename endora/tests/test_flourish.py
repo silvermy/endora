@@ -51,7 +51,7 @@ def _pose(angle_deg: float, cx: float = 640.0, cy: float = 320.0) -> Landmarks:
 def _run(angles, fps=10.0, **cfg):
     """Play a sequence of arm angles through the full pipeline."""
     tr = ArmTracker(ArmTrackerConfig())
-    sm = GestureStateMachine(StateMachineConfig(snap_sustain_s=0.0, **cfg))
+    sm = GestureStateMachine(StateMachineConfig(**cfg))
     fired = []
     for i, ang in enumerate(angles):
         t = i / fps          # exact, so frame timings don't drift
@@ -120,13 +120,6 @@ def test_very_slow_arm_raise_does_not_fire():
     # trade: the gesture is defined by its speed.
     slow = [i * 2 for i in range(90)]
     assert not _run(slow)
-
-
-def test_flourish_gate_can_be_disabled_for_hold_style():
-    # Escape hatch: turn the flourish requirement off and a held raise fires
-    # again, for anyone who prefers the classroom-hand gesture.
-    held = SWEEP_UP + [178] * 20
-    assert Gesture.SNAP in _run(held, snap_require_flourish=False)
 
 
 if __name__ == "__main__":
@@ -232,14 +225,14 @@ def test_snap_fires_promptly_not_seconds_later():
     Firing required elevation, a *currently* qualifying sweep, and the
     sustain window to have elapsed, all in the same frame. The sweep only
     qualifies transiently — around the top of the arc — so whether those
-    coincided was luck. The sweep is now latched for the raise, and it also
-    replaces snap_sustain_s rather than being charged on top of it.
+    coincided was luck. The sweep is now latched for the raise, and there is
+    no sustain on top of it.
     """
     for fps in (5.0, 8.0, 10.0, 15.0):
         top_frame = len(SWEEP_UP) - 1
         seq = SWEEP_UP + [178] * int(3 * fps)
         tr = ArmTracker(ArmTrackerConfig())
-        sm = GestureStateMachine(StateMachineConfig(snap_sustain_s=0.3))
+        sm = GestureStateMachine(StateMachineConfig())
         fire_i = None
         for i, ang in enumerate(seq):
             r = tr.classify(_pose(ang), W, H, None, now=i / fps)
@@ -255,8 +248,7 @@ def test_flourish_latch_clears_when_the_arm_comes_down():
     """The latch is per-raise: lowering the arm must require a fresh sweep,
     so a single flourish cannot arm an unlimited number of later fires.
     """
-    m = GestureStateMachine(StateMachineConfig(snap_sustain_s=0.0,
-                                               cooldown_s=0.0))
+    m = GestureStateMachine(StateMachineConfig(cooldown_s=0.0))
     from cameras.arm_tracker import ArmReading, ArmState as S, Side
     up_swept = ArmReading(state=S.SINGLE_UP, raised_side=Side.RIGHT,
                           elevation=0.95, extension=0.95,
@@ -299,7 +291,7 @@ def test_a_blocked_gesture_is_reported_even_without_a_feedback_logger():
     import logging
     from cameras.arm_tracker import ArmReading, ArmState as S, Side
 
-    m = GestureStateMachine(StateMachineConfig(snap_sustain_s=0.0))  # no callback
+    m = GestureStateMachine(StateMachineConfig())  # no callback
     up_no_sweep = ArmReading(state=S.SINGLE_UP, raised_side=Side.RIGHT,
                              elevation=0.95, extension=0.95,
                              sweep_climb=0.0, sweep_rate=0.0)
